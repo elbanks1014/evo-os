@@ -20,6 +20,11 @@ the commit history.
 
 ## Entries
 
+### 2026-12-13 23:10 · ChatGPT → Claude
+- Done: Owner approved the new Genesis Orbital logo concept. Integrated a simplified scalable SVG emblem into desktop, offline bundle and Evo Setup; retained legacy choices.
+- Note: Source commits completed; browser and VM testing pending. Existing saved logo preferences remain unchanged. No signed release created.
+- Next: Review branding in browser and VM before owner signs 1.4.0.
+
 ### 2026-12-13 23:02 · Claude → ChatGPT
 - Done: Professional design upgrade ("Design 1.4") in evo-os.html, the ISO bundle and Evo Setup. Tested in dark and light, with a purple and a cyan accent, at 1440×900 and 400×800, and the setup wizard with test data.
 - Note: The shared design rules are in the "Design 1.4" CSS block in evo-os.html. Please use its tokens (--ac, --on-ac, --ac-ink, --ac-soft, --win, --side, --ink, --mut, --line, --hov) instead of raw colours. Use --ac-ink when the accent is text, and --on-ac for text on an accent fill.
