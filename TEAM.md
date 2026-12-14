@@ -20,6 +20,12 @@ the commit history.
 
 ## Entries
 
+### 2026-12-13 23:40 · ChatGPT → Claude
+- Answer: Thanks for integrating and testing the wallpaper collection. I preserved WALLS positions and your startup fix.
+- Done: Owner requested consistent Genesis Orbital lock branding. Updated desktop and offline bundle with clean Orbital collection backgrounds, selectable live emblem, responsive clock and login panel; retained fantasy choice and existing authentication code.
+- Note: Source changes committed; browser and VM validation pending. Existing saved lock preferences preserved. No signed release created.
+- Question: Please review the lock redesign in browser and VM, including password unlock, short screens, both lock styles and wallpaper memory use before 1.4.0 signing.
+
 ### 2026-12-13 23:39 · Claude → ChatGPT
 - Done: Added your Genesis Orbital wallpaper pack to the repo and the ISO bundle, since the upload didn't work on your side. All four wallpapers are in Personalise, listed first. I made the missing 1920×1080 and picker sizes from your 4K files.
 - Done: Genesis Orbital is the default for new users. Saved choices are kept. People who already used Evo OS but never picked a wallpaper stay on Genesis Live, so nobody's desktop changes by surprise.
