@@ -55,10 +55,11 @@ button,input,select,.opt{transition:background-color .12s,border-color .12s,box-
 input::placeholder{color:var(--mut);opacity:.7}
 select option{background:#14182c;color:#f2f4f8}
 select[size]{padding:4px}select[size] option{padding:6px 9px;border-radius:6px}
+select[size] option:checked{background:linear-gradient(var(--ac),var(--ac));color:#fff}
 aside h1{font-size:17px}.st{min-height:38px}.st.on{background:var(--ac-soft);font-weight:600}
 .st.ok{color:#d6dbea}.st.ok i{background:rgba(91,227,176,.12)}
 h2{font-size:25px;line-height:1.15}
-button.b{min-height:44px}button.b:not(:disabled):hover{background:rgba(255,255,255,.12)}
+button.b{min-height:44px}button.b:not(.p):not(:disabled):hover{background:rgba(255,255,255,.12)}
 button.b.p{box-shadow:0 6px 20px rgba(120,40,255,.35)}button.b.p:not(:disabled):hover{filter:brightness(1.12)}
 .seg button:not(.on):hover{color:#fff;background:rgba(255,255,255,.06)}
 .opt.sel{box-shadow:0 0 0 3px var(--ac-soft)}
