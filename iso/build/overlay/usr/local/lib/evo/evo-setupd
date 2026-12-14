@@ -57,6 +57,48 @@ def save_conf(**kw):
     os.sync()
 
 
+PREFS = STATE + "/prefs.json"
+PREFS_MAX = 1 << 20
+PREFS_LOCK = threading.Lock()
+
+
+def load_prefs():
+    """The desktop's settings as last saved, or None if there is no copy yet."""
+    try:
+        with open(PREFS) as f:
+            p = json.load(f)
+        return p if isinstance(p, dict) else None
+    except Exception:
+        return None
+
+
+def api_prefs(b):
+    """Keep a copy of the desktop's settings (its evo.* localStorage keys) on disk.
+
+    The browser writes localStorage to disk a few seconds late, and a power-off stops it
+    before it does, so recent changes were lost. This copy is on disk before we answer.
+    """
+    p = b.get("prefs")
+    if not isinstance(p, dict) or not all(
+            isinstance(k, str) and k.startswith("evo.") and isinstance(v, str) for k, v in p.items()):
+        raise Fail("Bad settings.")
+    with PREFS_LOCK:
+        os.makedirs(STATE, exist_ok=True)
+        tmp = PREFS + ".tmp"
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w") as f:
+            json.dump(p, f)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, PREFS)
+        d = os.open(STATE, os.O_RDONLY)
+        try:
+            os.fsync(d)
+        finally:
+            os.close(d)
+    return {"ok": True}
+
+
 def has_password():
     try:
         with open("/etc/shadow") as f:
@@ -883,7 +925,8 @@ class H(BaseHTTPRequestHandler):
             data = f.read()
         if inject:
             info = {"name": conf().get("name", ""), "pw": has_password(), "host": socket.gethostname(),
-                    "installed": installed_system(), "version": desktop_version()}
+                    "installed": installed_system(), "version": desktop_version(),
+                    "prefs": load_prefs(), "prefsync": True}
             tag = ("<script>window.EVO_NATIVE=" + json.dumps(info).replace("<", "\\u003c") + "</script>").encode()
             data = data.replace(b"<head>", b"<head>" + tag, 1)
         ctype = mimetypes.guess_type(fp)[0] or "application/octet-stream"
@@ -896,7 +939,7 @@ class H(BaseHTTPRequestHandler):
         if not self.trusted() or "application/json" not in (self.headers.get("Content-Type") or ""):
             return self.send(403, {"error": "forbidden"})
         try:
-            n = min(int(self.headers.get("Content-Length") or 0), 65536)
+            n = min(int(self.headers.get("Content-Length") or 0), PREFS_MAX if path == "/api/prefs" else 65536)
             body = json.loads(self.rfile.read(n) or b"{}")
         except Exception:
             return self.send(400, {"error": "Bad request"})
@@ -904,6 +947,10 @@ class H(BaseHTTPRequestHandler):
         try:
             if path == "/api/unlock":
                 return self.send(200, api_unlock(body))
+            if path == "/api/prefs":
+                if not os.path.exists(DONE):
+                    return self.send(403, {"error": "Finish setup first."})
+                return self.send(200, api_prefs(body))
             if path == "/api/updates":
                 if not os.path.exists(DONE):
                     return self.send(403, {"error": "Finish setup first."})
