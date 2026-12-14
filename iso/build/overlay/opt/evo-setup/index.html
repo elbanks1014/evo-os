@@ -6,7 +6,7 @@
 <title>Evo Setup</title>
 <link href="/fonts/fonts.css" rel="stylesheet">
 <style>
-:root{--ac:#9a00ff;--cy:#00e5ff;--bg:#05091b;--card:rgba(20,24,44,.82);--line:rgba(255,255,255,.12);--mut:#a9b0c8;--err:#ff6b7a;--ok:#5be3b0}
+:root{color-scheme:dark;--ac:#9a00ff;--ac-ink:#c99bff;--ac-soft:rgba(154,0,255,.16);--cy:#00e5ff;--bg:#05091b;--card:rgba(20,24,44,.82);--line:rgba(255,255,255,.12);--mut:#a9b0c8;--err:#ff6b7a;--ok:#5be3b0}
 *{box-sizing:border-box}
 html,body{margin:0;height:100%;background:var(--bg);color:#f2f4f8;font:15px/1.5 "Exo 2",system-ui,sans-serif}
 body{display:grid;place-items:center;background:url(/assets/wp/m/13.jpg) center/cover fixed;overflow:hidden}
@@ -48,6 +48,22 @@ button.b:disabled{opacity:.5;cursor:default}
 .spin{width:26px;height:26px;border:3px solid rgba(255,255,255,.2);border-top-color:var(--cy);border-radius:50%;animation:s 1s linear infinite;display:inline-block;vertical-align:middle}
 @keyframes s{to{transform:rotate(360deg)}}
 .warn{padding:12px 14px;border-radius:10px;background:rgba(255,107,122,.12);border:1px solid rgba(255,107,122,.35);font-size:14px;margin:10px 0}
+/* Design 1.4: matches the Evo OS desktop */
+::selection{background:rgba(154,0,255,.4)}
+button,input,select,.opt{transition:background-color .12s,border-color .12s,box-shadow .12s,filter .12s}
+:focus-visible{outline:2px solid var(--cy);outline-offset:2px}input:focus-visible,select:focus-visible{outline:0}
+input::placeholder{color:var(--mut);opacity:.7}
+select option{background:#14182c;color:#f2f4f8}
+select[size]{padding:4px}select[size] option{padding:6px 9px;border-radius:6px}
+aside h1{font-size:17px}.st{min-height:38px}.st.on{background:var(--ac-soft);font-weight:600}
+.st.ok{color:#d6dbea}.st.ok i{background:rgba(91,227,176,.12)}
+h2{font-size:25px;line-height:1.15}
+button.b{min-height:44px}button.b:not(:disabled):hover{background:rgba(255,255,255,.12)}
+button.b.p{box-shadow:0 6px 20px rgba(120,40,255,.35)}button.b.p:not(:disabled):hover{filter:brightness(1.12)}
+.seg button:not(.on):hover{color:#fff;background:rgba(255,255,255,.06)}
+.opt.sel{box-shadow:0 0 0 3px var(--ac-soft)}
+.tog input:focus-visible{outline:2px solid var(--cy);outline-offset:2px}
+.nic{display:block}
 @media(max-width:640px){.card{grid-template-columns:1fr}aside{display:none}}
 </style>
 </head>
