@@ -1,0 +1,1331 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Evo OS</title>
+<meta name="claude:search" content="Evo OS (Evolutions) is a browser desktop in the style of Windows 11. Open apps from the taskbar or Start, snap and switch windows, browse files, write notes, draw, use a terminal and a browser with sleeping tabs, and chat with Evo, an AI assistant that controls the desktop and learns your preferences. It starts with an animated boot and lock screen over neon purple, HD and live fantasy wallpapers.">
+<link rel="icon" href="assets/favicon.png">
+<link href="fonts/fonts.css" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--ac:#9a00ff;--glass:light-dark(rgba(246,248,252,.82),rgba(28,30,38,.82));--win:light-dark(#f7f8fb,#1d1f27);--side:light-dark(#eef1f6,#23262f);--ink:light-dark(#14161c,#eef0f5);--mut:light-dark(#5b6170,#9ba1b0);--line:light-dark(rgba(0,0,0,.09),rgba(255,255,255,.09));--hov:light-dark(rgba(0,0,0,.05),rgba(255,255,255,.07));--sh:0 18px 50px rgba(0,0,0,.28),0 2px 8px rgba(0,0,0,.18)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0;overflow:hidden}
+body{background:#05091b;cursor:url(assets/cursor.svg) 3 2,auto;color:var(--ink);font:15px/1.45 "Exo 2","Segoe UI",system-ui,sans-serif;user-select:none;-webkit-user-select:none}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+button:focus-visible,input:focus-visible,textarea:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--ac);outline-offset:2px}
+input,textarea{font:inherit;font-size:16px;color:var(--ink)}
+svg{display:block}
+body{--tbh:52px}body.tbs{--tbh:40px}
+#desk{position:fixed;inset:0;bottom:var(--tbh);overflow:hidden}
+body.top #desk{top:var(--tbh);bottom:0}
+#wall{position:fixed;inset:0;background-size:cover;background-position:center;transition:background .4s;image-rendering:high-quality}
+#wall.live{animation:kb 48s ease-in-out infinite alternate;will-change:transform}
+#wall.live.sky{transform-origin:30% 40%}#wall.live.moon{transform-origin:70% 25%}#wall.live.blossom{transform-origin:45% 55%}#wall.live.dusk{transform-origin:40% 35%}
+@keyframes kb{from{transform:scale(1)}to{transform:scale(1.09) translate(-1%,.6%)}}
+#fx{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;display:none}#fx.on{display:block}
+.walls i.lv{position:absolute;top:5px;right:5px;font:700 9px/1 Orbitron,sans-serif;letter-spacing:.08em;color:#fff;background:linear-gradient(90deg,#ff00d4,#00abff);padding:3px 5px;border-radius:4px;font-style:normal}
+#dim{position:fixed;inset:0;background:#000;opacity:0;pointer-events:none;z-index:9000}
+/* desktop icons */
+#icons{position:absolute;top:12px;left:8px;display:grid;grid-auto-flow:column;grid-template-rows:repeat(auto-fill,96px);gap:4px;height:calc(100% - 24px)}
+.dic{width:84px;height:92px;display:flex;flex-direction:column;align-items:center;gap:6px;padding:8px 4px;border-radius:8px;color:#fff;text-align:center;font-size:13px;text-shadow:0 1px 3px rgba(0,0,0,.7)}
+.dic:hover{background:rgba(255,255,255,.14)}.dic.sel{background:rgba(255,255,255,.24)}
+.dic .ico{width:44px;height:44px;filter:drop-shadow(0 3px 5px rgba(0,0,0,.35))}
+/* windows */
+.win{position:absolute;display:flex;flex-direction:column;background:var(--win);border:1px solid var(--line);border-radius:10px;box-shadow:var(--sh);overflow:hidden;resize:both;min-width:300px;min-height:200px;max-width:100%;transition:opacity .15s,transform .15s}
+.win.max{inset:0!important;width:auto!important;height:auto!important;border-radius:0;resize:none}
+.win.min{opacity:0;transform:translateY(40px) scale(.96);pointer-events:none}
+.win.blur .bar{opacity:.75}
+.bar{display:flex;align-items:center;height:40px;flex:none;padding-left:12px;gap:10px;background:var(--glass);border-bottom:1px solid var(--line);touch-action:none}
+.bar .ico{width:18px;height:18px}.bar b{font-weight:500;font-size:13.5px;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wb{width:46px;height:40px;display:grid;place-items:center}.wb:hover{background:var(--hov)}.wb.x:hover{background:#e0303a;color:#fff}
+.wb svg{width:12px;height:12px;stroke:currentColor;fill:none;stroke-width:1.3}
+.body{flex:1;overflow:auto;position:relative;user-select:text;-webkit-user-select:text}
+/* taskbar */
+#bar{position:fixed;left:0;right:0;bottom:0;height:var(--tbh);background:var(--glass);backdrop-filter:blur(28px) saturate(1.6);-webkit-backdrop-filter:blur(28px) saturate(1.6);border-top:1px solid var(--line);display:flex;align-items:center;z-index:5000;padding:0 8px}
+#tasks{flex:1;display:flex;justify-content:center;gap:4px;overflow-x:auto;scrollbar-width:none}
+.tb{position:relative;width:44px;height:44px;flex:none;display:grid;place-items:center;border-radius:7px}
+.tb:hover,.tb.on{background:var(--hov)}.tb .ico{width:26px;height:26px}
+.tb i{position:absolute;bottom:3px;left:50%;width:6px;height:3px;margin-left:-3px;border-radius:3px;background:var(--mut);transition:width .15s,margin .15s}
+.tb.act i{width:16px;margin-left:-8px;background:var(--ac)}
+#tray{display:flex;align-items:center;gap:2px;flex:none}
+.tr{height:44px;padding:0 10px;border-radius:7px;display:flex;align-items:center;gap:8px;font-size:12.5px;line-height:1.25;text-align:right}
+.tr:hover,.tr.on{background:var(--hov)}.tr svg{width:17px;height:17px;stroke:currentColor;fill:none;stroke-width:1.6}
+/* flyouts */
+.fly{position:fixed;bottom:calc(var(--tbh) + 10px);z-index:6000;background:var(--glass);backdrop-filter:blur(36px) saturate(1.7);-webkit-backdrop-filter:blur(36px) saturate(1.7);border:1px solid var(--line);border-radius:12px;box-shadow:var(--sh);transition:opacity .18s,transform .18s}
+.fly[hidden]{display:block!important;opacity:0;transform:translateY(16px);pointer-events:none}
+#start{left:50%;width:min(640px,calc(100% - 16px));transform:translateX(-50%);max-height:calc(100% - var(--tbh) - 22px);display:flex;flex-direction:column}
+#start[hidden]{transform:translate(-50%,16px)}
+#start .in{padding:24px 28px 12px;overflow:auto}
+#q{width:100%;height:40px;border-radius:20px;border:1px solid var(--line);background:var(--win);padding:0 16px 0 40px;outline:0}
+.qs{position:relative}.qs svg{position:absolute;left:14px;top:12px;width:16px;height:16px;stroke:var(--mut);fill:none;stroke-width:2}
+.h{display:flex;justify-content:space-between;align-items:center;margin:22px 4px 10px;font-weight:600;font-size:14px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(88px,1fr));gap:4px}
+.app{display:flex;flex-direction:column;align-items:center;gap:8px;padding:12px 4px;border-radius:8px;font-size:12.5px;text-align:center}
+.app:hover{background:var(--hov)}.app .ico{width:36px;height:36px}
+.recs{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:4px}
+.rec{display:flex;gap:12px;align-items:center;padding:10px;border-radius:8px;text-align:left}.rec:hover{background:var(--hov)}
+.rec .ico{width:32px;height:32px;flex:none}.rec small{display:block;color:var(--mut);font-size:12px}
+.sfoot{display:flex;justify-content:space-between;align-items:center;padding:12px 28px;border-top:1px solid var(--line);background:var(--hov);border-radius:0 0 12px 12px}
+.me{display:flex;align-items:center;gap:10px;padding:6px 10px;border-radius:8px}.me:hover{background:var(--hov)}
+.av{width:32px;height:32px;border-radius:50%;background:linear-gradient(135deg,var(--ac),#ff5c8a);display:grid;place-items:center;color:#fff;font-weight:600}
+.pw{width:44px;height:44px;display:grid;place-items:center;border-radius:8px}.pw:hover{background:var(--hov)}.pw svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.8}
+#quick{right:8px;width:min(360px,calc(100% - 16px));padding:18px}
+.tg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.tgl{display:flex;flex-direction:column;gap:6px;font-size:12px;text-align:center}
+.tgl span{height:50px;border-radius:8px;border:1px solid var(--line);background:var(--win);display:grid;place-items:center}
+.tgl span svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.7}
+.tgl.on span{background:var(--ac);border-color:var(--ac);color:#fff}
+.sl{display:flex;align-items:center;gap:12px;margin-top:18px}.sl svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.7;flex:none}
+input[type=range]{flex:1;accent-color:var(--ac);height:30px}
+.qf{display:flex;justify-content:space-between;align-items:center;margin-top:16px;padding-top:12px;border-top:1px solid var(--line);font-size:13px;color:var(--mut)}
+#cal{right:8px;width:min(340px,calc(100% - 16px));padding:18px;max-height:calc(100% - var(--tbh) - 22px);overflow:auto}
+#cal h3{margin:0 0 2px;font-weight:600;font-size:15px}
+.cg{display:grid;grid-template-columns:repeat(7,1fr);gap:2px;margin-top:12px;text-align:center;font-size:13px}
+.cg b{font-weight:500;color:var(--mut);padding:6px 0}.cg span{padding:8px 0;border-radius:50%;aspect-ratio:1;display:grid;place-items:center}
+.cg .t{background:var(--ac);color:#fff;font-weight:600}.cg .o{opacity:.35}
+.cn{display:flex;gap:4px}.cn button{width:36px;height:36px;border-radius:6px}.cn button:hover{background:var(--hov)}
+#ctx{position:fixed;z-index:7000;min-width:220px;padding:6px;background:var(--glass);backdrop-filter:blur(30px);-webkit-backdrop-filter:blur(30px);border:1px solid var(--line);border-radius:10px;box-shadow:var(--sh)}
+#ctx button{display:block;width:100%;text-align:left;padding:9px 12px;border-radius:6px;font-size:13.5px}#ctx button:hover{background:var(--hov)}
+#ctx hr{border:0;border-top:1px solid var(--line);margin:4px}
+#toast{position:fixed;right:12px;bottom:calc(var(--tbh) + 12px);z-index:6500;width:min(340px,calc(100% - 24px));padding:14px 16px;background:var(--glass);backdrop-filter:blur(30px);-webkit-backdrop-filter:blur(30px);border:1px solid var(--line);border-radius:10px;box-shadow:var(--sh);transition:opacity .25s,transform .25s}
+#toast[hidden]{display:block!important;opacity:0;transform:translateX(30px);pointer-events:none}
+#toast b{display:block;font-weight:600}#toast span{color:var(--mut);font-size:13.5px}
+/* 2026 update: taskbar & start options */
+body.top #bar{top:0;bottom:auto;border-top:0;border-bottom:1px solid var(--line)}
+body.top .fly{bottom:auto;top:calc(var(--tbh) + 10px)}body.top .fly[hidden]{transform:translateY(-16px)}body.top #start[hidden]{transform:translate(-50%,-16px)}
+body.top #toast{bottom:auto;top:calc(var(--tbh) + 12px)}
+body.tbs .tb{width:36px;height:36px}body.tbs .tb .ico{width:21px;height:21px}body.tbs .tr{height:36px}body.tbs .tr .ck{display:none}body.tbs #sbtn .ico{width:24px;height:24px}
+#start.sm{width:min(480px,calc(100% - 16px))}#start.lg{width:min(780px,calc(100% - 16px))}#start [hidden]{display:none!important}
+.tb .tvi{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:1.6}
+.sd{width:12px;height:var(--tbh);margin:0 -8px 0 6px;border-left:1px solid var(--line);flex:none}.sd:hover{background:var(--hov)}
+#cbtn{position:relative}.nb{min-width:18px;height:18px;border-radius:9px;background:var(--ac);color:#fff;font:600 11px/18px "Exo 2",sans-serif;padding:0 5px;font-style:normal;text-align:center}
+#nc{padding-bottom:14px;margin-bottom:14px;border-bottom:1px solid var(--line)}
+.nch{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}.nch button{font-size:12.5px;color:var(--mut);padding:6px 10px;border-radius:6px;min-height:32px}.nch button:hover{background:var(--hov)}
+#ncl{display:flex;flex-direction:column;gap:6px;max-height:230px;overflow:auto}
+.nci{background:var(--win);border:1px solid var(--line);border-radius:8px;padding:10px 12px;font-size:13px;line-height:1.4}.nci b{display:block;font-weight:600}.nci span{color:var(--mut)}.nci small{float:right;color:var(--mut);font-size:11.5px;margin-left:8px}
+.ncem{color:var(--mut);font-size:13px;margin:2px 0}
+/* snap */
+#ghost{position:absolute;z-index:2147483000;border-radius:10px;background:color-mix(in srgb,var(--ac) 20%,transparent);border:2px solid var(--ac);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);pointer-events:none;display:none;transition:left .12s,top .12s,width .12s,height .12s}
+.win.snap{border-radius:8px}
+#snapfly{position:fixed;z-index:7000;padding:12px;display:grid;grid-template-columns:repeat(2,104px);gap:12px;background:var(--glass);backdrop-filter:blur(30px);-webkit-backdrop-filter:blur(30px);border:1px solid var(--line);border-radius:12px;box-shadow:var(--sh)}
+#snapfly[hidden]{display:none}
+.lay{position:relative;height:62px}
+.lay button{position:absolute;border-radius:5px;background:var(--hov);border:1px solid var(--line);margin:1.5px}.lay button:hover,.lay button:focus-visible{background:var(--ac);border-color:var(--ac)}
+/* task view */
+#tv{position:fixed;inset:0;bottom:var(--tbh);z-index:4500;background:rgba(5,9,27,.5);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:24px;transition:opacity .18s}
+body.top #tv{top:var(--tbh);bottom:0}
+#tv[hidden]{display:flex!important;opacity:0;pointer-events:none}
+#tv h3{margin:0;color:#fff;font:700 16px Orbitron,"Exo 2",sans-serif;letter-spacing:.06em}
+.tvg{display:flex;flex-wrap:wrap;justify-content:center;gap:16px;max-width:1040px;max-height:calc(100% - 90px);overflow:auto;padding:6px}
+.tvc{position:relative;width:224px;border-radius:10px;background:var(--win);border:1px solid var(--line);box-shadow:var(--sh);overflow:hidden;cursor:pointer;transition:transform .12s}
+.tvc:hover,.tvc:focus-visible{outline:2px solid var(--ac);transform:translateY(-2px)}
+.tvh{display:flex;align-items:center;gap:8px;padding:8px 40px 8px 10px;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.tvh .ico{width:18px;height:18px;flex:none}
+.tvp{height:126px;display:grid;place-items:center;background:var(--side)}.tvp .ico{width:58px;height:58px}
+.tvx{position:absolute;top:4px;right:4px;width:30px;height:30px;border-radius:6px;display:grid;place-items:center;font-size:18px}.tvx:hover{background:#e0303a;color:#fff}
+.tve,.tvt{color:#cfd6ea;margin:0;font-size:14px}
+/* settings controls */
+.row{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;padding:10px 0}.row+.row{border-top:1px solid var(--line)}.row small{display:block;color:var(--mut);font-size:12.5px}
+.seg{display:inline-flex;background:var(--win);border:1px solid var(--line);border-radius:8px;padding:3px;gap:2px}
+.seg button{padding:7px 14px;border-radius:6px;font-size:13.5px;min-height:36px}.seg button:hover{background:var(--hov)}.seg button.on{background:var(--ac);color:#fff}
+.upd{display:flex;align-items:center;gap:16px;flex-wrap:wrap}.upd img{width:56px;height:56px}.upd b{font-size:18px;font-weight:600;display:block}.upd small{color:var(--mut)}
+.btn{padding:10px 16px;border-radius:6px;background:var(--ac);color:#fff;min-height:44px;margin-left:auto}.btn:disabled{opacity:.6;cursor:default}
+.upd .spin{width:22px;height:22px;border-top-color:var(--ac);display:inline-block;vertical-align:middle;margin-right:8px}
+.news{margin:0;padding-left:20px;line-height:1.7}
+/* memory: hide what is not on screen */
+#lock.off,#boot.off{display:none}
+#wall.paused{animation-play-state:paused}
+body.eco{--glass:light-dark(#f2f4f8,#1f2129)}
+body.eco .fly,body.eco #bar,body.eco #ctx,body.eco #toast,body.eco #snapfly,body.eco #tv{backdrop-filter:none;-webkit-backdrop-filter:none}
+body.eco #wall.live{animation:none}
+/* Evo Browser */
+.br{display:flex;flex-direction:column;height:100%;background:var(--win)}
+.btabs{display:flex;align-items:flex-end;gap:2px;padding:6px 8px 0;background:var(--side);border-bottom:1px solid var(--line);overflow-x:auto;scrollbar-width:none;flex:none}
+.btl{display:flex;gap:2px}
+.bt{display:flex;align-items:center;gap:8px;height:36px;padding:0 4px 0 12px;width:196px;border-radius:8px 8px 0 0;font-size:13px;flex:none;cursor:pointer}
+.bt:hover{background:var(--hov)}.bt.on{background:var(--win)}
+.bt span{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bt.zz span{opacity:.55;font-style:italic}.bt>svg{width:14px;height:14px;flex:none;stroke:currentColor;fill:none;stroke-width:2}.bt.zz>svg{stroke:var(--mut)}
+.bt .bx{width:26px;height:26px;border-radius:6px;display:grid;place-items:center;flex:none}.bt .bx:hover{background:var(--hov)}
+.bnew{width:36px;height:36px;border-radius:8px;flex:none;font-size:20px;margin-bottom:2px}.bnew:hover{background:var(--hov)}
+.bbar{display:flex;align-items:center;gap:4px;padding:6px 8px;border-bottom:1px solid var(--line);flex:none}
+.bbar>button{width:36px;height:36px;border-radius:6px;display:grid;place-items:center}.bbar>button:hover{background:var(--hov)}.bbar>button:disabled{opacity:.3;cursor:default;background:none}
+.bbar svg{width:17px;height:17px;stroke:currentColor;fill:none;stroke-width:2}
+.bbar form{flex:1}.burl{width:100%;height:36px;border-radius:18px;border:1px solid var(--line);background:var(--side);padding:0 16px;outline:0;font-size:14px}
+.burl:focus{border-color:var(--ac)}
+.bview{flex:1;position:relative;overflow:hidden}
+.bpage{position:absolute;inset:0;overflow:auto;padding:26px clamp(16px,4vw,44px) 40px;user-select:text;-webkit-user-select:text}
+.bpage[hidden]{display:none}
+.bp h1{font:700 clamp(24px,4vw,32px)/1.1 Orbitron,"Exo 2",sans-serif;margin:0 0 8px}.bp h2{font-size:18px;font-weight:600;margin:26px 0 8px}
+.bp p{max-width:68ch;color:var(--mut);margin:0 0 10px}.bp a{color:var(--ac);cursor:pointer}
+.bhero{display:flex;flex-direction:column;align-items:center;text-align:center;gap:12px;padding:18px 0 8px}.bhero img{width:76px;height:76px}
+.bhero form{width:min(560px,100%)}.bhero input{width:100%;height:46px;border-radius:23px;border:1px solid var(--line);background:var(--side);padding:0 20px;outline:0}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin-top:14px}
+.tile{display:flex;flex-direction:column;gap:4px;padding:14px;border-radius:10px;background:var(--side);border:1px solid var(--line);text-align:left;font-size:14px;cursor:pointer}
+.tile:hover{border-color:var(--ac)}.tile small{color:var(--mut);font-size:12.5px}
+.gal{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:14px;margin-top:14px}
+.gal figure{margin:0;border-radius:10px;overflow:hidden;background:var(--side);border:1px solid var(--line)}
+.gal img{display:block;width:100%;aspect-ratio:16/9;object-fit:cover;background:#0a0f2e}
+.gal figcaption{display:flex;justify-content:space-between;align-items:center;padding:8px 10px;font-size:13.5px}
+.gal button,.bbtn{padding:8px 14px;border-radius:6px;background:var(--hov);min-height:36px;font-size:13.5px}.gal button:hover,.bbtn:hover{background:var(--ac);color:#fff}
+.mt{width:100%;border-collapse:collapse;font-size:14px;margin-top:8px}.mt td,.mt th{padding:9px 8px;border-bottom:1px solid var(--line);text-align:left}.mt th{color:var(--mut);font-weight:500}
+.pill{display:inline-block;padding:2px 9px;border-radius:10px;font-size:12px;background:var(--hov)}.pill.aw{background:var(--ac);color:#fff}
+.ext{max-width:560px;margin:6vh auto 0;text-align:center;display:flex;flex-direction:column;align-items:center;gap:12px}
+.ext b{font-size:22px;font-weight:600;word-break:break-all}
+.ext a.go{display:inline-block;padding:12px 22px;border-radius:8px;background:var(--ac);color:#fff;text-decoration:none;font-weight:600}
+/* Evo AI */
+.evo{display:flex;flex-direction:column;height:100%;background:var(--win)}
+.evh{display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid var(--line)}.evh .ico{width:30px;height:30px}
+.evh b{display:block;font:700 15px Orbitron,"Exo 2",sans-serif;letter-spacing:.04em}.evh small{display:block;color:var(--mut);font-size:12px}
+.evtog{padding:6px 12px;border-radius:16px;font-size:12.5px;border:1px solid var(--line);min-height:34px}.evtog.on{background:var(--ac);border-color:var(--ac);color:#fff}
+.evm{flex:1;overflow:auto;padding:16px;display:flex;flex-direction:column;gap:10px;user-select:text;-webkit-user-select:text}
+.msg{max-width:84%;padding:10px 14px;border-radius:14px;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.5;font-size:14.5px}
+.msg.u{align-self:flex-end;background:var(--ac);color:#fff;border-bottom-right-radius:4px}
+.msg.a{align-self:flex-start;background:var(--side);border:1px solid var(--line);border-bottom-left-radius:4px}
+.msg.act{align-self:flex-start;font-size:12.5px;color:var(--mut);padding:0 6px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;padding:0 14px 8px}.chips button{padding:6px 12px;border-radius:16px;border:1px solid var(--line);font-size:13px;min-height:34px}.chips button:hover{border-color:var(--ac)}
+.evf{display:flex;gap:8px;padding:10px 12px;border-top:1px solid var(--line)}.evf input{flex:1;height:42px;border-radius:21px;border:1px solid var(--line);background:var(--side);padding:0 16px;outline:0}.evf input:focus{border-color:var(--ac)}
+.evf button{height:42px;padding:0 18px;border-radius:21px;background:var(--ac);color:#fff}
+.mems{list-style:none;margin:0 0 10px;padding:0}.mems li{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:6px 0;border-bottom:1px solid var(--line);font-size:14px}
+.mems button{width:34px;height:34px;border-radius:6px;flex:none}.mems button:hover{background:var(--hov)}
+.mut{color:var(--mut);margin:0 0 10px;font-size:14px}
+/* personalise: windows & desktop */
+body.wr-square .win{border-radius:0}body.wr-round .win:not(.max){border-radius:18px}
+body.wglass .win{--win:light-dark(rgba(247,248,251,.72),rgba(29,31,39,.68));--side:light-dark(rgba(236,240,246,.55),rgba(38,41,52,.5));background:var(--win);backdrop-filter:blur(26px) saturate(1.6);-webkit-backdrop-filter:blur(26px) saturate(1.6)}
+body.eco.wglass .win{backdrop-filter:none;-webkit-backdrop-filter:none}
+body.wtitle .bar{background:var(--ac);color:#fff;border-bottom-color:transparent}body.wtitle .win.blur .bar{background:color-mix(in srgb,var(--ac) 45%,var(--win));opacity:1}
+body.wtitle .wb:hover{background:rgba(255,255,255,.18)}
+body.noanim .win,body.noanim .fly,body.noanim #toast,body.noanim #tv,body.noanim #lock,body.noanim #ghost{transition:none!important}
+body.ts-s .win .body:not(:has(.paint)){zoom:.9}body.ts-l .win .body:not(:has(.paint)){zoom:1.15}
+body.ic-s #icons{grid-template-rows:repeat(auto-fill,80px)}body.ic-s .dic{width:72px;height:78px;font-size:12px;gap:4px;padding:6px 2px}body.ic-s .dic .ico{width:32px;height:32px}
+body.ic-l #icons{grid-template-rows:repeat(auto-fill,122px)}body.ic-l .dic{width:104px;height:118px;font-size:14px}body.ic-l .dic .ico{width:60px;height:60px}
+body.ic-hide #icons{display:none}
+.accs input[type=color]{width:44px;height:44px;padding:0;border:2px solid var(--line);border-radius:8px;background:none;cursor:pointer}
+/* Evo Music */
+.muw{height:100%;container-type:inline-size}
+.mu{display:grid;grid-template-columns:250px minmax(0,1fr);height:100%}
+.mul{background:var(--side);border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
+.mulh{display:flex;justify-content:space-between;align-items:center;padding:12px 12px 6px}.mulh b{font-weight:600}
+.addm{padding:7px 12px;border-radius:6px;background:var(--ac);color:#fff;font-size:13px;cursor:pointer;min-height:34px;display:inline-flex;align-items:center}
+.addm:focus-within{outline:2px solid var(--ac);outline-offset:2px}.addm input{position:absolute;width:1px;height:1px;opacity:0}
+.mull{flex:1;overflow:auto;padding:2px 8px 10px}.mull h5{margin:10px 6px 4px;font-size:12px;color:var(--mut);font-weight:600}.mull p{margin:4px 6px;font-size:12.5px;color:var(--mut)}
+.trk{display:flex;align-items:center;gap:10px;width:100%;padding:7px 8px;border-radius:8px;text-align:left;font-size:13.5px;cursor:pointer}
+.trk:hover,.trk.on{background:var(--hov)}.trk.on b{color:var(--ac)}
+.trk i{width:38px;height:38px;border-radius:7px;flex:none}
+.trk span{flex:1;min-width:0}.trk b{display:block;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.trk small{color:var(--mut);font-size:12px}
+.trk .del{width:30px;height:30px;border-radius:6px;display:grid;place-items:center;opacity:.6;flex:none}.trk .del:hover{background:#e0303a;color:#fff;opacity:1}
+.mun{display:flex;flex-direction:column;min-height:0;padding:16px;gap:10px}
+.art{flex:1;min-height:110px;border-radius:14px;position:relative;overflow:hidden;display:flex;align-items:flex-end;padding:18px}
+.art::before{content:"";position:absolute;inset:0;background:linear-gradient(transparent 40%,rgba(5,9,27,.65))}
+.art canvas{position:absolute;inset:0;width:100%;height:100%}
+.art img{position:absolute;top:42%;left:50%;width:min(26%,110px);transform:translate(-50%,-50%);filter:drop-shadow(0 0 18px rgba(0,0,0,.45))}
+.art div{position:relative;color:#fff;text-shadow:0 2px 10px rgba(0,0,0,.6);min-width:0}.art h3{margin:0;font:700 clamp(17px,3vw,23px)/1.15 Orbitron,"Exo 2",sans-serif;overflow-wrap:anywhere}.art p{margin:4px 0 0;opacity:.88;font-size:14px}
+.seek{display:flex;align-items:center;gap:10px;font-size:12.5px;color:var(--mut);font-variant-numeric:tabular-nums}.seek input{flex:1}
+.mctl{display:flex;align-items:center;justify-content:center;gap:6px}
+.mctl button{width:44px;height:44px;border-radius:50%;display:grid;place-items:center;position:relative}.mctl button:hover{background:var(--hov)}
+.mctl button.on{color:var(--ac)}.mctl button.on::after{content:"";position:absolute;bottom:5px;width:4px;height:4px;border-radius:50%;background:var(--ac)}
+.mctl .pp{width:56px;height:56px;background:var(--ac);color:#fff}.mctl .pp:hover{background:var(--ac);filter:brightness(1.12)}
+.mctl svg{width:20px;height:20px;fill:currentColor}.mctl .pp svg{width:24px;height:24px}
+.mctl em{position:absolute;top:8px;right:8px;font:700 9px/1 sans-serif;font-style:normal}
+.mvol{display:flex;align-items:center;gap:8px;max-width:240px;width:100%;margin:0 auto}.mvol svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.7;flex:none}
+.muw.drop .mu{outline:2px dashed var(--ac);outline-offset:-6px}
+@container (max-width:560px){.mu{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) minmax(0,38%)}.mul{order:2;border-right:0;border-top:1px solid var(--line)}.mun{padding:12px}}
+#qmedia{display:grid;grid-template-columns:46px minmax(0,1fr) auto;gap:2px 12px;align-items:center;padding:10px;margin-bottom:14px;border-radius:10px;background:var(--win);border:1px solid var(--line)}#qmedia[hidden]{display:none}
+.qmc{grid-row:1/3;width:46px;height:46px;border-radius:8px}#qmedia b{font-weight:600;font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#qmedia small{color:var(--mut);font-size:12px;grid-column:2}
+.qmb{grid-row:1/3;grid-column:3;display:flex}.qmb button{width:38px;height:38px;border-radius:50%;display:grid;place-items:center}.qmb button:hover{background:var(--hov)}.qmb svg{width:16px;height:16px;fill:currentColor}
+/* Devices & drivers */
+.dv{height:100%;overflow:auto;padding:22px clamp(14px,3vw,28px) 28px}
+.dvh{display:flex;align-items:center;gap:16px;flex-wrap:wrap;margin-bottom:16px}.dvh .ico{width:52px;height:52px}
+.dvh h2{margin:0;font:700 clamp(20px,3vw,26px)/1.1 Orbitron,"Exo 2",sans-serif}.dvh p{margin:4px 0 0;color:var(--mut);font-size:14px}.dvh .sp{flex:1;min-width:200px}
+.dvb{display:flex;gap:8px;flex-wrap:wrap}
+.drv{background:linear-gradient(135deg,color-mix(in srgb,var(--ac) 22%,var(--side)),var(--side));border:1px solid var(--line);border-radius:12px;padding:16px 18px;margin-bottom:14px}
+.drv h4{margin:0 0 6px;font-size:16px;font-weight:600}.drv p{margin:0 0 10px;color:var(--mut);font-size:14px;max-width:72ch}.drv ol{margin:0 0 10px;padding-left:20px;font-size:14px;line-height:1.7}
+.drv a.go{display:inline-block;padding:10px 16px;border-radius:8px;background:var(--ac);color:#fff;text-decoration:none;font-weight:600;font-size:14px;margin:0 8px 8px 0}
+.dvg{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:10px}
+.dvc{background:var(--side);border:1px solid var(--line);border-radius:10px;padding:12px 14px;display:flex;gap:12px;align-items:flex-start}
+.dvc svg{width:26px;height:26px;flex:none;stroke:var(--ac);fill:none;stroke-width:1.6;margin-top:2px}
+.dvc div{flex:1;min-width:0}.dvc small{display:block;color:var(--mut);font-size:12px;font-weight:600}.dvc b{display:block;font-weight:600;font-size:14.5px;overflow-wrap:anywhere}.dvc span{display:block;color:var(--mut);font-size:13px;margin-top:2px;overflow-wrap:anywhere}
+.st{display:inline-block;margin-top:6px;padding:2px 9px;border-radius:10px;font-size:11.5px;font-weight:600}.st.ok{background:color-mix(in srgb,#1aa37a 25%,transparent);color:light-dark(#0d6b4f,#7ee2b8)}.st.na{background:var(--hov);color:var(--mut)}
+.dvscan{display:flex;align-items:center;gap:12px;color:var(--mut);padding:30px 0}.dvscan .spin{border-top-color:var(--ac)}
+/* Ultra HD brand logos */
+body:not(.lclassic) img.blogo{background:light-dark(#05091b,transparent);border-radius:22%;padding:max(2px,.35em);box-sizing:border-box}
+.lgs{display:flex;gap:10px;flex-wrap:wrap}.lgs button{display:flex;flex-direction:column;align-items:center;gap:6px;width:118px;padding:10px 6px;border-radius:10px;border:2px solid transparent;background:var(--hov);font-size:12.5px;cursor:pointer}
+.lgs button.on{border-color:var(--ac)}.lgs img{width:64px;height:64px;border-radius:14px;background:#05091b;object-fit:contain}
+/* native lock (Evo OS ISO) */
+#lkf{display:flex;gap:8px;margin-top:2px}#lkp{width:min(260px,70vw);padding:10px 14px;border-radius:10px;border:1px solid rgba(255,255,255,.35);background:rgba(5,9,27,.55);color:#fff;font:inherit;outline:none;backdrop-filter:blur(10px)}
+#lkp:focus{border-color:#00e5ff;box-shadow:0 0 0 3px rgba(0,229,255,.25)}#lkf button{width:42px;border-radius:10px;border:0;background:var(--ac);color:#fff;font-size:18px;cursor:pointer}#lkm{min-height:18px;color:#ffb3bc;font-size:13.5px}
+/* boot */
+#lock{position:fixed;inset:0;z-index:9500;background:#05091b center/cover no-repeat;color:#fff;display:flex;flex-direction:column;align-items:center;padding-top:38vh;transition:transform .55s cubic-bezier(.6,0,.3,1),opacity .55s;text-shadow:0 2px 14px rgba(0,0,0,.6);cursor:pointer}
+#lock::before{content:"";position:absolute;inset:0;background:linear-gradient(rgba(5,9,27,.15),rgba(5,9,27,.05) 50%,rgba(5,9,27,.55))}
+#lock>*{position:relative}
+#lock.gone{transform:translateY(-100%);opacity:0;pointer-events:none}
+#lock .t{font:700 clamp(64px,13vw,128px)/1 Orbitron,"Exo 2",sans-serif;letter-spacing:.02em}
+#lock .d{font-size:clamp(18px,3vw,26px);margin-top:12px}
+#lock .u{position:absolute;bottom:7vh;display:flex;flex-direction:column;align-items:center;gap:10px;font-size:15px}
+#lock.emb{padding-top:6vh;background-size:max(100vw,213.4vh) auto;background-position:center top}#lock.emb .u img{display:none}
+#lock .u img{width:64px;height:64px;filter:drop-shadow(0 0 12px rgba(150,60,255,.8))}
+.set h2,.about h2{font-family:Orbitron,"Exo 2",sans-serif;font-weight:700}
+.neo{filter:drop-shadow(0 0 4px rgba(150,90,255,.65))}
+img.ico{object-fit:contain}
+#boot{position:fixed;inset:0;z-index:9999;background:#000;display:grid;grid-template-rows:minmax(0,1fr) auto;overflow:hidden;color:#fff;transition:opacity .6s}
+#boot .art{position:relative;overflow:hidden;background:#000}
+#boot .art div{position:absolute;inset:0;background:url(assets/boot-art.jpg) center bottom/contain no-repeat;opacity:0}
+#boot .art::after{content:"";position:absolute;inset:0;background:linear-gradient(105deg,transparent 35%,rgba(180,230,255,.22) 50%,transparent 65%);transform:translateX(-120%)}
+#boot.run .art div{animation:bin 1.6s cubic-bezier(.2,.7,.2,1) forwards,bbr 2.4s ease-in-out 1.6s infinite alternate}
+#boot.run .art::after{animation:bsw 1.4s ease-in-out .9s forwards}
+@keyframes bin{from{opacity:0;transform:scale(1.12)}to{opacity:1;transform:scale(1)}}
+@keyframes bbr{from{opacity:1;transform:scale(1)}to{opacity:1;transform:scale(1.025)}}
+@keyframes bsw{to{transform:translateX(120%)}}
+#boot .strip{background:#05091b;display:flex;flex-direction:column;align-items:center;gap:14px;padding:22px 16px max(30px,5vh)}
+#boot .strip b{font:700 clamp(15px,2vw,19px)/1 Orbitron,"Exo 2",sans-serif;letter-spacing:.08em;opacity:0}
+#boot.run .strip b{animation:bfade .6s ease-out .5s forwards}@keyframes bfade{to{opacity:1}}
+#boot .pb{width:min(460px,72vw);height:8px;border-radius:8px;background:#0c1838;border:1px solid #0e5a86;overflow:hidden;box-shadow:0 0 14px rgba(0,229,255,.25)}
+#boot .pb i{display:block;height:100%;width:0;border-radius:8px;background:linear-gradient(90deg,#00a2ff,#00e5ff);box-shadow:0 0 12px #00e5ff}
+#boot.run .pb i{animation:pb 2.5s cubic-bezier(.5,0,.3,1) .3s forwards}@keyframes pb{to{width:100%}}
+#boot small{color:#7f93c9;font-size:13px;min-height:1.2em}
+@media(prefers-reduced-motion:reduce){#boot .art div,#boot .strip b{opacity:1}#boot .pb i{width:100%}}
+#boot.gone{opacity:0;pointer-events:none}
+.spin{width:30px;height:30px;border-radius:50%;border:3px solid rgba(255,255,255,.15);border-top-color:#8fd3ff;animation:sp .9s linear infinite}
+@keyframes sp{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+/* apps */
+.ex{display:grid;grid-template-columns:180px minmax(0,1fr);height:100%}
+.ex nav{background:var(--side);padding:8px;border-right:1px solid var(--line);overflow:auto}
+.ex nav button{display:flex;align-items:center;gap:10px;width:100%;padding:8px 10px;border-radius:6px;font-size:13.5px;text-align:left}
+.ex nav button:hover,.ex nav button.on{background:var(--hov)}.ex nav .ico{width:18px;height:18px;flex:none}
+.ex main{display:flex;flex-direction:column;overflow:hidden}
+.crumb{display:flex;align-items:center;gap:8px;padding:8px 12px;border-bottom:1px solid var(--line);font-size:13.5px}
+.crumb button{width:34px;height:34px;border-radius:6px;display:grid;place-items:center}.crumb button:hover{background:var(--hov)}
+.crumb div{flex:1;padding:6px 12px;border:1px solid var(--line);border-radius:6px;background:var(--side);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.files{flex:1;overflow:auto;padding:12px;display:grid;grid-template-columns:repeat(auto-fill,minmax(100px,1fr));align-content:start;gap:6px}
+.fi{display:flex;flex-direction:column;align-items:center;gap:6px;padding:10px 4px;border-radius:6px;font-size:12.5px;text-align:center;word-break:break-word}
+.fi:hover{background:var(--hov)}.fi .ico{width:48px;height:48px}
+.status{padding:6px 14px;font-size:12px;color:var(--mut);border-top:1px solid var(--line)}
+.nt{display:flex;flex-direction:column;height:100%}
+.menu{display:flex;gap:2px;padding:4px 8px;border-bottom:1px solid var(--line);font-size:13px;align-items:center}
+.menu button{padding:6px 12px;border-radius:5px;min-height:34px}.menu button:hover{background:var(--hov)}
+.menu input{height:32px;padding:0 10px;border:1px solid var(--line);border-radius:5px;background:var(--side);font-size:14px;margin-left:auto;width:140px}
+.nt textarea{flex:1;border:0;resize:none;padding:16px;background:var(--win);outline:0;line-height:1.6}
+.calc{display:flex;flex-direction:column;height:100%;padding:10px;gap:6px;background:var(--side)}
+.calc .scr{flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:flex-end;padding:8px 10px;min-height:90px}
+.calc .scr small{color:var(--mut);font-size:14px;min-height:20px}.calc .scr div{font-size:clamp(32px,9vw,46px);font-weight:600;line-height:1.1;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.keys{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px}
+.keys button{min-height:48px;border-radius:6px;background:var(--win);border:1px solid var(--line);font-size:17px}
+.keys button:hover{filter:brightness(1.08)}.keys .op{background:var(--hov)}.keys .eq{background:var(--ac);color:#fff;border-color:var(--ac)}
+.term{height:100%;background:#0c0f17;color:#d5dcef;font:14px/1.55 "JetBrains Mono",Consolas,monospace;padding:12px 14px;overflow:auto;cursor:text}
+.term .l{white-space:pre-wrap;word-break:break-word}.term .p{color:#8fd3ff}.term .g{color:#7ee2a8}.term .e{color:#ff7d93}
+.term form{display:flex;gap:8px}.term input{flex:1;background:none;border:0;outline:0;color:#fff;font:inherit;font-size:14px;padding:0}
+.set{display:grid;grid-template-columns:200px minmax(0,1fr);height:100%}
+.set nav{padding:12px 8px;background:var(--side);border-right:1px solid var(--line)}
+.set nav button{display:block;width:100%;text-align:left;padding:10px 12px;border-radius:6px;font-size:14px;position:relative}
+.set nav button:hover{background:var(--hov)}.set nav button.on{background:var(--hov);font-weight:600}
+.set nav button.on::before{content:"";position:absolute;left:0;top:12px;bottom:12px;width:3px;border-radius:3px;background:var(--ac)}
+.set section{padding:22px 26px;overflow:auto}
+.set h2{margin:0 0 18px;font-size:28px;font-weight:600;line-height:1.05}
+.card{background:var(--side);border:1px solid var(--line);border-radius:8px;padding:16px;margin-bottom:10px}
+.card h4{margin:0 0 10px;font-weight:500}
+.walls{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:10px}
+.walls button{aspect-ratio:16/10;border-radius:8px;background-size:cover;background-position:center;border:3px solid transparent;position:relative}
+.walls button.on{border-color:var(--ac)}.walls span{position:absolute;left:6px;bottom:4px;font-size:12px;color:#fff;text-shadow:0 1px 3px #000}
+.accs{display:flex;flex-wrap:wrap;gap:10px}
+.accs button{width:44px;height:44px;border-radius:8px;border:3px solid transparent}.accs button.on{border-color:var(--ink)}
+.prev{aspect-ratio:16/9;max-width:340px;border-radius:10px;background-size:cover;background-position:center;margin-bottom:14px;box-shadow:var(--sh);position:relative}
+.prev::after{content:"";position:absolute;left:0;right:0;bottom:0;height:10%;background:var(--glass)}
+dl{display:grid;grid-template-columns:auto 1fr;gap:6px 18px;margin:0;font-size:14px}dt{color:var(--mut)}dd{margin:0}
+.paint{display:flex;flex-direction:column;height:100%}
+.paint canvas{flex:1;background:#fff;cursor:crosshair;touch-action:none;width:100%;height:100%}
+.sw{width:28px;height:28px;border-radius:50%;border:2px solid var(--line)}.sw.on{outline:2px solid var(--ac);outline-offset:2px}
+.menu .sw{padding:0;min-height:0}
+.about{padding:28px;display:flex;flex-direction:column;align-items:center;text-align:center;gap:10px}
+.about .logo{width:84px;height:84px}.about h2{margin:0;font-size:36px;font-weight:300;line-height:1.05}
+.about p{margin:0;color:var(--mut);max-width:42ch}
+@media(max-width:600px){
+ #icons{grid-template-rows:repeat(auto-fill,88px)}.dic{width:76px;height:84px}
+ .win{resize:none}
+ .ex,.set{grid-template-columns:minmax(0,1fr)}.ex nav,.set nav{display:flex;overflow-x:auto;border-right:0;border-bottom:1px solid var(--line);padding:4px}
+ .ex nav button,.set nav button{width:auto;flex:none;white-space:nowrap}.set nav button.on::before{display:none}
+ .tr .ck{display:none}#start .in{padding:18px 14px 8px}.sfoot{padding:10px 14px}
+}
+</style>
+</head>
+<body>
+<div id="wall"></div><canvas id="fx" aria-hidden="true"></canvas>
+<div id="desk"><div id="icons"></div><div id="ghost"></div></div>
+
+<nav id="bar" aria-label="Taskbar">
+  <div id="tasks"></div>
+  <div id="tray">
+    <button class="tr" id="qbtn" aria-label="Quick settings"><svg viewBox="0 0 24 24"><path d="M2 9a15 15 0 0 1 20 0M5.5 12.5a10 10 0 0 1 13 0M9 16a5 5 0 0 1 6 0"/><circle cx="12" cy="19" r="1"/></svg><svg viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4zM16 9a4 4 0 0 1 0 6"/></svg><svg viewBox="0 0 24 24"><rect x="2" y="7" width="18" height="10" rx="2"/><path d="M22 11v2"/><rect x="4" y="9" width="11" height="6" fill="currentColor" stroke="none"/></svg></button>
+    <button class="tr" id="cbtn" aria-label="Date, time and notifications"><span id="clk"></span><i class="nb" hidden></i></button>
+    <button class="tr sd" id="sdbtn" aria-label="Show desktop" title="Show desktop"></button>
+  </div>
+</nav>
+
+<div id="start" class="fly" hidden role="dialog" aria-label="Start">
+  <div class="in">
+    <div class="qs"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg><input id="q" placeholder="Search apps and files" autocomplete="off"></div>
+    <div class="h" id="pinh">Pinned</div>
+    <div class="grid" id="pins"></div>
+    <div class="h" id="rech">Recommended</div>
+    <div class="recs" id="recs"></div>
+  </div>
+  <div class="sfoot">
+    <button class="me" id="mebtn"><span class="av">E</span><span id="mename">Evo user</span></button>
+    <span style="display:flex;gap:4px"><button class="pw" id="lockb" aria-label="Lock" title="Lock"><svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></button><button class="pw" id="power" aria-label="Restart Evo OS" title="Restart"><svg viewBox="0 0 24 24"><path d="M12 3v9M6.3 6.3a8 8 0 1 0 11.4 0"/></svg></button></span>
+  </div>
+</div>
+
+<div id="quick" class="fly" hidden role="dialog" aria-label="Quick settings">
+  <div id="qmedia" hidden><i class="qmc"></i><b id="qmt"></b><small id="qma"></small><div class="qmb"><button data-m="prev" aria-label="Previous track"><svg viewBox="0 0 24 24"><path d="M18 6v12l-8.5-6zM6 6h2v12H6z"/></svg></button><button data-m="toggle" aria-label="Play or pause"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></button><button data-m="next" aria-label="Next track"><svg viewBox="0 0 24 24"><path d="M6 6v12l8.5-6zM16 6h2v12h-2z"/></svg></button></div></div>
+  <div class="tg" id="tg"></div>
+  <div class="sl"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5 19 19M5 19l1.5-1.5M17.5 6.5 19 5"/></svg><input type="range" id="bright" min="30" max="100" value="100" aria-label="Brightness"></div>
+  <div class="sl"><svg viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4zM16 9a4 4 0 0 1 0 6"/></svg><input type="range" id="vol" min="0" max="100" value="64" aria-label="Volume"></div>
+  <div class="qf"><span>Battery 86% · Evo-Net</span><button class="pw" id="qset" aria-label="Open settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9 7 7M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></svg></button></div>
+</div>
+
+<div id="cal" class="fly" hidden role="dialog" aria-label="Notifications and calendar">
+  <div id="nc"><div class="nch"><b>Notifications</b><button id="ncclr">Clear all</button></div><div id="ncl"></div></div>
+  <div style="display:flex;justify-content:space-between;align-items:center">
+    <div><h3 id="calt"></h3><small id="cald" style="color:var(--mut)"></small></div>
+    <div class="cn"><button id="cp" aria-label="Previous month">‹</button><button id="cx" aria-label="Next month">›</button></div>
+  </div>
+  <div class="cg" id="cg"></div>
+</div>
+
+<div id="ctx" hidden></div>
+<div id="snapfly" hidden role="menu" aria-label="Snap layouts"></div>
+<div id="tv" hidden role="dialog" aria-label="Task view"><h3>TASK VIEW</h3><div class="tvg" id="tvg"></div><p class="tvt">Tip: drag a window to a screen edge or corner to snap it.</p></div>
+<div id="toast" hidden role="status"><b id="tt"></b><span id="tm"></span></div>
+<div id="dim"></div>
+
+<div id="lock" class="gone off" tabindex="0" role="button" aria-label="Lock screen. Click or press any key to unlock."><div class="t" id="lt"></div><div class="d" id="ld"></div><div class="u"><img class="blogo" src="assets/logo1.png" alt=""><b>Evo user</b><span>Click or press any key to unlock</span></div></div>
+<div id="boot" class="run" role="img" aria-label="Evo OS Genesis starting up"><div class="art"><div></div></div><div class="strip"><b>Evo OS &nbsp;|&nbsp; GENESIS</b><div class="pb"><i></i></div><small id="bmsg"></small></div></div>
+
+<script>
+{
+const $=s=>document.querySelector(s);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const store={get(k,d){try{const v=localStorage.getItem('evo.'+k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem('evo.'+k,JSON.stringify(v))}catch(e){}}};
+
+/* ---------- logo & icons ---------- */
+const LOGO=`<defs><linearGradient id="la" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff5c8a"/><stop offset="1" stop-color="#2f7bff"/></linearGradient><linearGradient id="lb" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#ff5c8a"/><stop offset="1" stop-color="#ffb36b"/></linearGradient><linearGradient id="lc" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#7a6bff"/><stop offset="1" stop-color="#8fd3ff"/></linearGradient><linearGradient id="ld" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#2f7bff"/><stop offset="1" stop-color="#4fe0d0"/></linearGradient></defs><rect x="14" y="14" width="15" height="72" rx="7.5" fill="url(#la)"/><rect x="14" y="14" width="40" height="15" rx="7.5" fill="url(#lb)"/><rect x="14" y="42.5" width="55" height="15" rx="7.5" fill="url(#lc)"/><rect x="14" y="71" width="72" height="15" rx="7.5" fill="url(#ld)"/><path d="M75 8c1.6 7.2 3.8 9.4 11 11-7.2 1.6-9.4 3.8-11 11-1.6-7.2-3.8-9.4-11-11 7.2-1.6 9.4-3.8 11-11z" fill="#ffb36b"/>`;
+const ic=(bg,fg,path)=>`<svg class="ico" viewBox="0 0 48 48"><defs><linearGradient id="g${bg.replace(/\W/g,'')}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${bg.split(',')[0]}"/><stop offset="1" stop-color="${bg.split(',')[1]}"/></linearGradient></defs><rect x="3" y="3" width="42" height="42" rx="10" fill="url(#g${bg.replace(/\W/g,'')})"/><g fill="none" stroke="${fg}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">${path}</g></svg>`;
+const LOGOIMG=`<img class="ico slogo" src="assets/logo.png" alt="">`;
+const neon=p=>`<svg class="ico neo" viewBox="0 0 48 48"><defs><linearGradient id="ng" gradientUnits="userSpaceOnUse" x1="6" y1="6" x2="42" y2="42"><stop offset="0" stop-color="#ff00d4"/><stop offset="1" stop-color="#00abff"/></linearGradient></defs><rect x="3" y="3" width="42" height="42" rx="11" fill="#0a0f2e" stroke="url(#ng)" stroke-width="2"/><g fill="none" stroke="url(#ng)" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">${p}</g></svg>`;
+const ICON={
+ explorer:neon('<path d="M12 16a2 2 0 0 1 2-2h6l3 3h11a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H14a2 2 0 0 1-2-2z"/><path d="M12 21h24"/>'),
+ folder:`<svg class="ico" viewBox="0 0 48 48"><path d="M4 12a4 4 0 0 1 4-4h11l5 5h16a4 4 0 0 1 4 4v3H4z" fill="#e8a91c"/><path d="M4 18h40v20a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4z" fill="#ffd25a"/></svg>`,
+ file:`<svg class="ico" viewBox="0 0 48 48"><path d="M10 4h20l10 10v28a2 2 0 0 1-2 2H10a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z" fill="#fff" stroke="#b9c0cf" stroke-width="1.5"/><path d="M30 4v10h10" fill="#e3e8f2" stroke="#b9c0cf" stroke-width="1.5"/><path d="M14 22h18M14 28h18M14 34h12" stroke="#7d8aa5" stroke-width="2.5" stroke-linecap="round"/></svg>`,
+ img:`<svg class="ico" viewBox="0 0 48 48"><rect x="5" y="8" width="38" height="32" rx="4" fill="#4fc1c6"/><path d="M5 34l11-12 9 9 6-6 12 11v0a4 4 0 0 1-4 4H9a4 4 0 0 1-4-4z" fill="#1a7f8a"/><circle cx="33" cy="17" r="4" fill="#ffe08a"/></svg>`,
+ music:`<svg class="ico" viewBox="0 0 48 48"><rect x="5" y="5" width="38" height="38" rx="10" fill="#ff5c8a"/><path d="M20 32V14l14-3v18" fill="none" stroke="#fff" stroke-width="3"/><circle cx="17" cy="32" r="4" fill="#fff"/><circle cx="31" cy="29" r="4" fill="#fff"/></svg>`,
+ notes:neon('<rect x="15" y="12" width="18" height="24" rx="2"/><path d="M19 19h10M19 24h10M19 29h6"/>'),
+ calc:neon('<rect x="15" y="11" width="18" height="26" rx="3"/><path d="M19 16h10M19 23h0M24 23h0M29 23h0M19 28h0M24 28h0M29 28h0M19 32h0M24 32h0M29 32h0"/>'),
+ term:neon('<rect x="11" y="13" width="26" height="22" rx="3"/><path d="M16 21l4 3-4 3M23 28h7"/>'),
+ settings:neon('<circle cx="24" cy="24" r="4"/><circle cx="24" cy="24" r="8.5"/><path d="M24 11v3.5M24 33.5V37M11 24h3.5M33.5 24H37M14.8 14.8l2.5 2.5M30.7 30.7l2.5 2.5M14.8 33.2l2.5-2.5M30.7 17.3l2.5-2.5"/>'),
+ paint:neon('<path d="M30 12l6 6-14 14-7 1 1-7z"/><path d="M27 15l6 6"/>'),
+ about:LOGOIMG,
+ store:ic('#2f7bff,#8fd3ff','#fff','<path d="M13 18h22l-2 18H15z"/><path d="M19 18a5 5 0 0 1 10 0"/>'),
+ evo:neon('<path d="M22 10c1.6 7.4 4.2 10 11.5 11.5C26.2 23 23.6 25.6 22 33c-1.6-7.4-4.2-10-11.5-11.5C17.8 20 20.4 17.4 22 10z"/><path d="M34 27v8M30 31h8"/>'),
+ music:neon('<path d="M20 31V15l14-3v16"/><circle cx="16.5" cy="31" r="3.5"/><circle cx="30.5" cy="28" r="3.5"/>'),
+ devices:neon('<rect x="15" y="15" width="18" height="18" rx="2.5"/><rect x="20" y="20" width="8" height="8" rx="1"/><path d="M20 11v4M28 11v4M20 33v4M28 33v4M11 20h4M11 28h4M33 20h4M33 28h4"/>'),
+ browser:neon('<circle cx="24" cy="24" r="12"/><path d="M12 24h24M24 12c-4.5 4-4.5 20 0 24M24 12c4.5 4 4.5 20 0 24"/>'),
+ trash:neon('<path d="M14 16h20M20 16v-3h8v3M16 16l1.5 19h13L32 16M22 21v10M26 21v10"/>')
+};
+
+
+/* ---------- wallpapers ---------- */
+const WCACHE={};
+function wp(x){if(WCACHE[x.n])return WCACHE[x.n];
+  const W=1920,H=1200,cv=document.createElement('canvas');cv.width=W;cv.height=H;const g=cv.getContext('2d');
+  const [b1,b2,c1,c2,c3]=x.p;const hex=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16));
+  let bg=g.createLinearGradient(0,0,W,H);bg.addColorStop(0,b1);bg.addColorStop(1,b2);g.fillStyle=bg;g.fillRect(0,0,W,H);
+  const cx=W*.66,cy=H*.47;let gl=g.createRadialGradient(cx,cy,0,cx,cy,780);gl.addColorStop(0,c1+'99');gl.addColorStop(1,c1+'00');g.fillStyle=gl;g.fillRect(0,0,W,H);
+  let sd=7;const rnd=()=>(sd=(sd*16807)%2147483647)/2147483647;
+  for(let i=0;i<260;i++){g.fillStyle=`rgba(255,255,255,${rnd()*.35})`;g.beginPath();g.arc(rnd()*W,rnd()*H,rnd()*1.6+.3,0,7);g.fill()}
+  g.lineWidth=2;for(let k=0;k<4;k++){g.strokeStyle=c3+['66','44','2a','1a'][k];g.lineWidth=k?1.5:2.5;g.beginPath();g.ellipse(cx,cy,640+k*170,250+k*90,-.38,0,7);g.stroke()}
+  const N=430,A=c1,B=c2,a=hex(A),b=hex(B),GA=Math.PI*(3-Math.sqrt(5));
+  for(let i=N;i>0;i--){const t=i/N,r=27*Math.sqrt(i),th=i*GA,px=cx+r*Math.cos(th),py=cy+r*Math.sin(th);
+    const col=a.map((v,j)=>Math.round(v+(b[j]-v)*t));g.fillStyle=`rgba(${col},${(1-t*.75).toFixed(2)})`;
+    g.beginPath();g.arc(px,py,1.2+t*8.5,0,7);g.fill()}
+  let core=g.createRadialGradient(cx,cy,0,cx,cy,90);core.addColorStop(0,'#ffffffcc');core.addColorStop(1,'#ffffff00');g.fillStyle=core;g.beginPath();g.arc(cx,cy,90,0,7);g.fill();
+  return WCACHE[x.n]=`url(${cv.toDataURL('image/jpeg',.9)})`}
+/* load the wallpaper size that matches this screen, not the biggest one */
+const TIER=(()=>{const px=Math.max(screen.width,screen.height)*Math.min(devicePixelRatio||1,2);return px<=1400?'s':px<=2000?'m':''})();
+const sized=p=>TIER?p.replace(/([^/]+)$/,TIER+'/$1'):p;
+const WALLS=[
+ {n:'Moonlit Citadel Live',img:'assets/wp/03.jpg',t:'assets/wp/t03.jpg',live:'moon'},
+ {n:'Sky Citadel Live',img:'assets/wp/01.jpg',t:'assets/wp/t01.jpg',live:'sky'},
+ {n:'Blossom Falls Live',img:'assets/wp/05.jpg',t:'assets/wp/t05.jpg',live:'blossom'},
+ {n:'Golden Dusk Live',img:'assets/wp/07.jpg',t:'assets/wp/t07.jpg',live:'dusk'},
+ {n:'Moonlit Citadel',img:'assets/wp/03.jpg',t:'assets/wp/t03.jpg'},
+ {n:'Sky Citadel',img:'assets/wp/01.jpg',t:'assets/wp/t01.jpg'},
+ {n:'Blossom Falls',img:'assets/wp/05.jpg',t:'assets/wp/t05.jpg'},
+ {n:'Golden Dusk',img:'assets/wp/07.jpg',t:'assets/wp/t07.jpg'},
+ {n:'Crystal Peaks',img:'assets/wp/09.jpg',t:'assets/wp/t09.jpg'},
+ {n:'Crimson Shrine',img:'assets/wp/11.jpg',t:'assets/wp/t11.jpg'},
+ {n:'Cosmic Evolution',img:'assets/wall-cosmic.jpg',t:'assets/t-wall-cosmic.jpg'},
+ {n:'Neon Fusion',img:'assets/wall-fusion.jpg',t:'assets/t-wall-fusion.jpg'},
+ {n:'Genesis Live',img:'assets/wp/13.jpg',t:'assets/wp/t13.jpg',live:'blossom'},
+ {n:'Genesis',img:'assets/wp/13.jpg',t:'assets/wp/t13.jpg'}
+].map(x=>Object.defineProperty(x,'v',{get(){return x.img?`url(${sized(x.img)})`:wp(x)}}));
+const RM=matchMedia('(prefers-reduced-motion:reduce)').matches;
+/* Live wallpaper particles, drawn over the HD still */
+const FX=(()=>{const cv=$('#fx'),g=cv.getContext('2d');let mode=null,P=[],raf=0,W=0,H=0,last=0,shoot=null;
+ const R=(a,b)=>a+Math.random()*(b-a);
+ const size=()=>{const d=Math.min(devicePixelRatio||1,1.5);W=innerWidth;H=innerHeight;cv.width=W*d;cv.height=H*d;g.setTransform(d,0,0,d,0,0)};
+ const T={
+  moon:{n:110,mk:i=>i<70?{k:'star',x:R(0,W),y:R(0,H*.45),r:R(.4,1.6),ph:R(0,7),sp:R(.6,2)}:{k:'fly',x:R(0,W),y:R(H*.45,H),r:R(1,2.4),ph:R(0,7),vx:R(-8,8),vy:R(-6,-1),c:Math.random()<.5?'120,220,255':'200,140,255'}},
+  sky:{n:80,mk:()=>({k:'mote',x:R(0,W),y:R(0,H),r:R(.8,2.6),ph:R(0,7),vx:R(-4,10),vy:R(-14,-4),c:Math.random()<.6?'255,250,225':'190,225,255'})},
+  blossom:{n:70,mk:i=>i<48?{k:'petal',x:R(0,W),y:R(-H,H),r:R(4,8),a:R(0,7),va:R(-1.5,1.5),ph:R(0,7),vx:R(8,26),vy:R(18,40),c:['255,120,200','255,170,225','240,90,180'][i%3]}:{k:'fly',x:R(0,W),y:R(H*.3,H),r:R(1,2.2),ph:R(0,7),vx:R(-6,6),vy:R(-5,-1),c:'255,200,255'}},
+  dusk:{n:75,mk:()=>({k:'ember',x:R(0,W),y:R(H*.3,H),r:R(.8,2.4),ph:R(0,7),vx:R(-6,12),vy:R(-16,-5),c:Math.random()<.7?'255,190,110':'255,140,200'})}};
+ const glow=(x,y,r,c,a)=>{const q=g.createRadialGradient(x,y,0,x,y,r*4);q.addColorStop(0,`rgba(${c},${a})`);q.addColorStop(.3,`rgba(${c},${a*.45})`);q.addColorStop(1,`rgba(${c},0)`);g.fillStyle=q;g.fillRect(x-r*4,y-r*4,r*8,r*8)};
+ const frame=t=>{raf=requestAnimationFrame(frame);const dt=Math.min(.05,(t-(last||t))/1000);last=t;g.clearRect(0,0,W,H);const s=t/1000;
+  if(mode==='dusk'){const q=g.createRadialGradient(W*.42,H*.3,0,W*.42,H*.3,W*.45);const a=.10+.05*Math.sin(s*.6);q.addColorStop(0,`rgba(255,200,120,${a})`);q.addColorStop(1,'rgba(255,200,120,0)');g.fillStyle=q;g.fillRect(0,0,W,H)}
+  for(const p of P){
+   if(p.k==='star'){const a=.35+.65*Math.abs(Math.sin(s*p.sp+p.ph));glow(p.x,p.y,p.r,'210,230,255',a*.9);continue}
+   p.x+=(p.vx+Math.sin(s*.7+p.ph)*6)*dt;p.y+=p.vy*dt;
+   if(p.k==='petal'){p.a+=p.va*dt;g.save();g.translate(p.x,p.y);g.rotate(p.a);g.scale(1,.55+.4*Math.sin(s*2+p.ph));g.fillStyle=`rgba(${p.c},.85)`;g.beginPath();g.ellipse(0,0,p.r,p.r*.6,0,0,7);g.fill();g.restore();
+    if(p.y>H+20||p.x>W+20){p.y=R(-60,-10);p.x=R(-W*.3,W)}continue}
+   const a=.45+.55*Math.abs(Math.sin(s*1.3+p.ph));glow(p.x,p.y,p.r,p.c,a);
+   if(p.y<-20){p.y=H+10;p.x=R(0,W)}if(p.x<-20)p.x=W+10;if(p.x>W+20)p.x=-10}
+  if(mode==='moon'){if(!shoot&&Math.random()<dt/7)shoot={x:R(W*.1,W*.7),y:R(0,H*.25),l:0};
+   if(shoot){shoot.l+=dt;const k=shoot.l/1.1,x=shoot.x+k*W*.3,y=shoot.y+k*H*.12;const q=g.createLinearGradient(x,y,x-140,y-56);q.addColorStop(0,`rgba(255,255,255,${.9*(1-k)})`);q.addColorStop(1,'rgba(255,255,255,0)');g.strokeStyle=q;g.lineWidth=2;g.beginPath();g.moveTo(x,y);g.lineTo(x-140,y-56);g.stroke();if(k>=1)shoot=null}}};
+ let paused=false;
+ const set=m=>{if(m===mode)return;mode=m;cancelAnimationFrame(raf);raf=0;cv.classList.toggle('on',!!m);if(!m){cv.width=cv.height=0;P=[];return}
+  size();P=Array.from({length:T[m].n},(_,i)=>T[m].mk(i));last=0;if(!document.hidden&&!paused)raf=requestAnimationFrame(frame)};
+ const pause=p=>{paused=p;if(p){cancelAnimationFrame(raf);raf=0}else if(mode&&!raf&&!document.hidden){last=0;raf=requestAnimationFrame(frame)}};
+ addEventListener('resize',()=>{if(mode){const m=mode;mode=null;set(m)}});
+ document.addEventListener('visibilitychange',()=>{if(!mode)return;if(document.hidden){cancelAnimationFrame(raf);raf=0}else if(!raf&&!paused){last=0;raf=requestAnimationFrame(frame)}});
+ return{set,pause}})();
+const ACC=['#8b00ff','#00e5ff','#007bff','#ff00d4','#9a00ff','#00abff','#00b89a','#ff5c8a','#1aa37a','#e8452c','#e8a91c','#5b6478'];
+const DEF={wall:12,logo:'1',lockst:'fantasy',acc:'#9a00ff',theme:'auto',tbpos:'bottom',tbsize:'normal',ssize:'auto',spin:'1',srec:'1',sname:'1',bsleep:'60',evo:'1',evolearn:'1',wround:'normal',wglass:'0',wtitle:'0',anim:'1',tsize:'m',icons:'m',wmem:'1'};
+let S=Object.fromEntries(Object.entries(DEF).map(([k,v])=>[k,store.get(k,v)]));S.wall=Math.min(S.wall,WALLS.length-1);
+function SLOGO(){return S.logo==='0'?'assets/logo.png':'assets/emb'+S.logo+'.svg'}
+function BLOGO(){return S.logo==='0'?'assets/logo.png':'assets/logo'+S.logo+'.png'}
+const LOGOS=[['1','Cosmic Evolution'],['2','Neon Core'],['3','Cosmic Neon Fusion'],['0','Classic']];
+const applyLook=()=>{document.body.classList.toggle('lclassic',S.logo==='0');document.querySelectorAll('img.slogo').forEach(i=>{const u=SLOGO();if(!i.src.endsWith(u))i.src=u});document.querySelectorAll('img.blogo').forEach(i=>{const u=BLOGO();if(!i.src.endsWith(u))i.src=u});
+  {const bd=document.querySelector('#boot .art div');if(bd){bd.style.backgroundImage=`url(assets/${S.logo==='0'?'boot-art':'boot'+S.logo}.${'jpg'})`;bd.style.backgroundPosition=S.logo==='0'?'':'center'}}
+  const x=WALLS[S.wall]||WALLS[0],w=$('#wall');w.style.backgroundImage=x.v;const eco=document.body.classList.contains('eco'),lv=x.live&&!RM&&!eco;w.className=(lv?'live '+x.live:'')+(w.classList.contains('paused')?' paused':'');FX.set(lv?x.live:null);const R=document.documentElement;R.style.setProperty('--ac',S.acc);
+  if(S.theme==='auto')delete R.dataset.theme;else R.dataset.theme=S.theme;
+  document.body.classList.toggle('top',S.tbpos==='top');document.body.classList.toggle('tbs',S.tbsize==='small');
+  $('#start').classList.toggle('sm',S.ssize==='small');$('#start').classList.toggle('lg',S.ssize==='large');$('#mename').hidden=S.sname==='0';
+  const B=document.body.classList;B.toggle('wr-square',S.wround==='square');B.toggle('wr-round',S.wround==='round');B.toggle('wglass',S.wglass==='1');B.toggle('wtitle',S.wtitle==='1');B.toggle('noanim',S.anim==='0');
+  B.toggle('ts-s',S.tsize==='s');B.toggle('ts-l',S.tsize==='l');B.toggle('ic-s',S.icons==='s');B.toggle('ic-l',S.icons==='l');B.toggle('ic-hide',S.icons==='hide');
+  queueMicrotask(reSnap)};
+function setPref(k,v){S[k]=v;store.set(k,v);applyLook();refreshSettings()}
+applyLook();
+
+/* ---------- file system (sample content) ---------- */
+const FS={name:'This PC',kids:[
+ {name:'Desktop',kids:[{name:'Welcome to Evo.txt',text:'Welcome to Evo OS — Evolutions.\n\nThis is your desktop, running entirely in the browser.\n\n• Click the Evo logo in the taskbar to open Start.\n• Drag windows by their title bar, resize from the corner.\n• Double-click a title bar to maximise.\n• Right-click the desktop for more options.\n• Try the Terminal: type  help'}]},
+ {name:'Documents',kids:[
+  {name:'Evo roadmap.txt',text:'Evo OS roadmap (sample)\n\nv1.0 Genesis — desktop, windows, taskbar, start\nv1.1 Adapt — themes, accent colours, wallpapers\nv1.2 Mutate — terminal, paint, calculator\nv2.0 Evolve — multi-desktop, widgets, cloud sync'},
+  {name:'Shopping list.txt',text:'Milk\nCoffee beans\nUSB-C cable\nNew keyboard caps'},
+  {name:'Projects',kids:[{name:'Ideas.txt',text:'- A screensaver that grows like a plant\n- Snap layouts\n- Focus timer in the tray'}]}]},
+ {name:'Pictures',kids:[{name:'Evolve wallpaper.png',img:0},{name:'Dawn wallpaper.png',img:1},{name:'Lagoon wallpaper.png',img:2}]},
+ {name:'Music',kids:[{name:'Synthwave Drive.mp3',music:'drive'},{name:'Lo-fi Focus.mp3',music:'lofi'},{name:'Genesis Rising.mp3',music:'genesis'},{name:'Cosmic Drift.mp3',music:'cosmic'}]},
+ {name:'Downloads',kids:[]}
+]};
+const fileIcon=f=>f.kids?ICON.folder:f.img!=null?ICON.img:f.music?ICON.music:ICON.file;
+const resolve=path=>{let n=FS;for(const p of path){n=n.kids?.find(k=>k.name===p);if(!n)return null}return n};
+
+/* ---------- apps ---------- */
+const APPS={
+ explorer:{t:'File Explorer',w:760,h:480,i:ICON.explorer,make:explorer},
+ evo:{t:'Evo AI',w:440,h:600,i:ICON.evo,make:evo},
+ music:{t:'Evo Music',w:780,h:520,i:ICON.music,make:music},
+ devices:{t:'Devices & drivers',w:860,h:600,i:ICON.devices,make:devices},
+ browser:{t:'Evo Browser',w:940,h:600,i:ICON.browser,make:browser},
+ notes:{t:'Notes',w:620,h:440,i:ICON.notes,make:notes},
+ calc:{t:'Calculator',w:330,h:500,i:ICON.calc,make:calc},
+ term:{t:'Evo Terminal',w:680,h:420,i:ICON.term,make:term},
+ paint:{t:'Sketch',w:720,h:500,i:ICON.paint,make:paint},
+ settings:{t:'Settings',w:820,h:540,i:ICON.settings,make:settings},
+ about:{t:'About Evo OS',w:440,h:420,i:ICON.about,make:about}
+};
+const PINNED=['evo','explorer','browser','music','devices','notes','calc','term','paint','settings','about'];
+const TASKPIN=['evo','explorer','browser','notes','term','settings'];
+
+/* ---------- window manager ---------- */
+const desk=$('#desk');let Z=10,WID=0;const WINS=[];
+const SVGB={min:'<path d="M1 6h10"/>',max:'<rect x="1.5" y="1.5" width="9" height="9" rx="1"/>',x:'<path d="M1 1l10 10M11 1 1 11"/>'};
+function open(id,arg){
+  const a=APPS[id];if(!a)return;
+  if(id==='evo'&&S.evo!=='1'){toast('Evo is turned off','Turn it on in Settings › Evo AI.');return open('settings','evo')}
+  evoTrack(id);
+  if(id==='music'){const mw=WINS.find(w=>w.app==='music');if(mw){mw.el.classList.remove('min');focus(mw);if(arg)MUSIC.playId(arg);return mw}}
+  const ex=WINS.find(w=>w.app===id&&!arg);if(ex&&id!=='notes'&&id!=='explorer'&&id!=='browser'){focus(ex);ex.el.classList.remove('min');return ex}
+  const w={id:++WID,app:id};const el=document.createElement('div');el.className='win';w.el=el;
+  const dw=desk.clientWidth,dh=desk.clientHeight,small=dw<640;
+  const W=Math.min(a.w,dw-16),H=Math.min(a.h,dh-16),off=(WINS.length%6)*40;
+  Object.assign(el.style,{width:W+'px',height:H+'px',left:Math.max(8,(dw-W)/2-60+off)+'px',top:Math.max(8,(dh-H)/2-30+off)+'px'});
+  const gm=S.wmem==='1'&&!small&&store.get('wpos',{})[id];
+  if(gm&&!WINS.some(o=>o.app===id)){const gw=Math.min(Math.max(300,gm.w),dw),gh=Math.min(Math.max(200,gm.h),dh);Object.assign(el.style,{width:gw+'px',height:gh+'px',left:Math.max(0,Math.min(dw-gw,gm.l))+'px',top:Math.max(0,Math.min(dh-gh,gm.t))+'px'})}
+  el.innerHTML=`<div class="bar">${a.i}<b></b><button class="wb" data-a="min" aria-label="Minimise"><svg viewBox="0 0 12 12">${SVGB.min}</svg></button><button class="wb" data-a="max" aria-label="Maximise"><svg viewBox="0 0 12 12">${SVGB.max}</svg></button><button class="wb x" data-a="x" aria-label="Close"><svg viewBox="0 0 12 12">${SVGB.x}</svg></button></div><div class="body"></div>`;
+  w.setTitle=t=>{el.querySelector('.bar b').textContent=t};w.setTitle(a.t);
+  if(small)el.classList.add('max');
+  desk.appendChild(el);WINS.push(w);
+  a.make(el.querySelector('.body'),w,arg);
+  el.addEventListener('pointerdown',()=>focus(w));
+  el.querySelectorAll('.wb').forEach(b=>b.onclick=e=>{e.stopPropagation();clearTimeout(sfT);SF.hidden=true;const k=b.dataset.a;if(k==='x')close(w);else if(k==='min')minimise(w);else el.classList.toggle('max')});
+  const mb=el.querySelector('[data-a=max]');mb.onmouseenter=()=>{clearTimeout(sfT);sfT=setTimeout(()=>showSnap(w,mb),420)};mb.onmouseleave=()=>{clearTimeout(sfT);sfT=setTimeout(()=>SF.hidden=true,300)};
+  let gT;w.ro=new ResizeObserver(()=>{clearTimeout(gT);gT=setTimeout(()=>saveGeom(w),500)});w.ro.observe(el);
+  drag(w);focus(w);renderTasks();return w
+}
+function drag(w){
+  const bar=w.el.querySelector('.bar');let sx,sy,ox,oy,on=false,moved=false,zone=null;
+  bar.addEventListener('dblclick',e=>{if(!e.target.closest('.wb')){if(w.snap)unsnap(w);w.el.classList.toggle('max')}});
+  bar.addEventListener('pointerdown',e=>{if(e.target.closest('.wb'))return;on=true;moved=false;zone=null;sx=e.clientX;sy=e.clientY;ox=w.el.offsetLeft;oy=w.el.offsetTop;bar.setPointerCapture(e.pointerId)});
+  bar.addEventListener('pointermove',e=>{if(!on)return;
+    if(!moved){if(Math.hypot(e.clientX-sx,e.clientY-sy)<5)return;moved=true;
+      if(w.el.classList.contains('max')||w.snap){const r=desk.getBoundingClientRect();w.el.classList.remove('max');if(w.snap)unsnap(w);const nw=w.el.offsetWidth;
+        w.el.style.left=Math.max(0,e.clientX-r.left-nw/2)+'px';w.el.style.top=Math.max(0,e.clientY-r.top-20)+'px';ox=w.el.offsetLeft;oy=w.el.offsetTop;sx=e.clientX;sy=e.clientY}}
+    const x=ox+e.clientX-sx,y=Math.max(0,Math.min(desk.clientHeight-40,oy+e.clientY-sy));w.el.style.left=x+'px';w.el.style.top=y+'px';
+    zone=snapZone(e);showGhost(zone)});
+  const end=()=>{if(!on)return;on=false;showGhost(null);if(!moved)return;if(zone==='max')w.el.classList.add('max');else if(zone)snapTo(w,zone);else saveGeom(w);zone=null};
+  bar.addEventListener('pointerup',end);bar.addEventListener('pointercancel',end);
+}
+/* snap */
+const GH=$('#ghost'),SF=$('#snapfly');let sfT,sfWin;
+const LAYS=[[[0,0,.5,1],[.5,0,.5,1]],[[0,0,2/3,1],[2/3,0,1/3,1]],[[0,0,1/3,1],[1/3,0,1/3,1],[2/3,0,1/3,1]],[[0,0,.5,.5],[.5,0,.5,.5],[0,.5,.5,.5],[.5,.5,.5,.5]]];
+function snapZone(e){if(desk.clientWidth<640)return null;const r=desk.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top,E=10,C=90;
+  if(x<=E)return y<C?[0,0,.5,.5]:y>r.height-C?[0,.5,.5,.5]:[0,0,.5,1];
+  if(x>=r.width-E)return y<C?[.5,0,.5,.5]:y>r.height-C?[.5,.5,.5,.5]:[.5,0,.5,1];
+  if(y<=E)return 'max';return null}
+function showGhost(z){if(!z){GH.style.display='none';return}const[x,y,ww,hh]=z==='max'?[0,0,1,1]:z;
+  Object.assign(GH.style,{display:'block',left:`calc(${x*100}% + 6px)`,top:`calc(${y*100}% + 6px)`,width:`calc(${ww*100}% - 12px)`,height:`calc(${hh*100}% - 12px)`})}
+function applySnap(w){const z=w.snap,dw=desk.clientWidth,dh=desk.clientHeight;Object.assign(w.el.style,{left:Math.round(z[0]*dw)+'px',top:Math.round(z[1]*dh)+'px',width:Math.round(z[2]*dw)+'px',height:Math.round(z[3]*dh)+'px'})}
+function snapTo(w,z){if(!w.snap)w.prev={w:w.el.style.width,h:w.el.style.height};w.snap=z;w.el.classList.remove('max','min');w.el.classList.add('snap');applySnap(w);focus(w)}
+function unsnap(w){if(!w.snap)return;w.snap=null;w.el.classList.remove('snap');w.el.style.width=w.prev.w;w.el.style.height=w.prev.h}
+function reSnap(){WINS.forEach(w=>{if(w.snap)applySnap(w)})}
+function showSnap(w,btn){if(desk.clientWidth<640||w.el.classList.contains('min'))return;sfWin=w;
+  SF.innerHTML=LAYS.map((L,i)=>`<div class="lay">${L.map((z,j)=>`<button role="menuitem" data-l="${i}" data-z="${j}" aria-label="Layout ${i+1}, zone ${j+1}" style="left:${z[0]*100}%;top:${z[1]*100}%;width:calc(${z[2]*100}% - 3px);height:calc(${z[3]*100}% - 3px)"></button>`).join('')}</div>`).join('');
+  SF.hidden=false;const r=btn.getBoundingClientRect(),fw=SF.offsetWidth,fh=SF.offsetHeight;
+  SF.style.left=Math.max(8,Math.min(innerWidth-fw-8,r.left+r.width/2-fw/2))+'px';SF.style.top=(r.bottom+fh+8>innerHeight?Math.max(8,r.top-fh-6):r.bottom+6)+'px';
+  SF.querySelectorAll('button').forEach(b=>b.onclick=()=>{SF.hidden=true;if(WINS.includes(sfWin))snapTo(sfWin,LAYS[b.dataset.l][b.dataset.z])})}
+SF.onmouseenter=()=>clearTimeout(sfT);SF.onmouseleave=()=>{sfT=setTimeout(()=>SF.hidden=true,250)};
+addEventListener('resize',reSnap);
+function focus(w){w.el.style.zIndex=++Z;WINS.forEach(o=>o.el.classList.toggle('blur',o!==w));active=w;renderTasks()}
+function minimise(w){w.el.classList.add('min');w.el.classList.add('blur');active=null;renderTasks()}
+function saveGeom(w){if(S.wmem!=='1'||!w.el.isConnected||w.el.classList.contains('max')||w.el.classList.contains('min')||w.snap||desk.clientWidth<640)return;
+  const g=store.get('wpos',{});g[w.app]={l:w.el.offsetLeft,t:w.el.offsetTop,w:w.el.offsetWidth,h:w.el.offsetHeight};store.set('wpos',g)}
+function close(w){w.onclose?.();w.ro?.disconnect();w.el.querySelectorAll('canvas').forEach(c=>{c.width=c.height=0});if(sfWin===w)SF.hidden=true;w.el.remove();WINS.splice(WINS.indexOf(w),1);if(active===w)active=null;renderTasks()}
+let active=null;
+
+/* ---------- taskbar ---------- */
+function renderTasks(){
+  const ids=TASKPIN.filter(id=>id!=='evo'||S.evo==='1');WINS.forEach(w=>{if(!ids.includes(w.app))ids.push(w.app)});
+  $('#tasks').innerHTML=`<button class="tb" id="sbtn" aria-label="Start"><img class="ico slogo" src="${SLOGO()}" alt=""></button><button class="tb ${$('#tv').hidden?'':'on'}" id="tvbtn" aria-label="Task view" title="Task view"><svg class="tvi" viewBox="0 0 24 24"><rect x="3" y="5" width="12" height="10" rx="2"/><path d="M9 19h10a2 2 0 0 0 2-2V9"/></svg></button>`+
+   ids.map(id=>{const run=WINS.filter(w=>w.app===id);const act=run.some(w=>w===active&&!w.el.classList.contains('min'));
+    return `<button class="tb ${act?'act':''}" data-id="${id}" aria-label="${APPS[id].t}" title="${APPS[id].t}">${APPS[id].i}${run.length?'<i></i>':''}</button>`}).join('');
+  $('#sbtn').classList.toggle('on',!$('#start').hidden);
+  $('#sbtn').onclick=e=>{e.stopPropagation();$('#tv').hidden=true;toggleFly('start')};
+  $('#tvbtn').onclick=e=>{e.stopPropagation();toggleTV()};
+  document.querySelectorAll('.tb[data-id]').forEach(b=>b.onclick=()=>{
+    const id=b.dataset.id,run=WINS.filter(w=>w.app===id);closeFlies();$('#tv').hidden=true;
+    if(!run.length)return open(id);
+    const w=run[run.length-1];
+    if(w===active&&!w.el.classList.contains('min'))minimise(w);else{w.el.classList.remove('min');focus(w)}
+  });
+}
+
+/* task view */
+function toggleTV(){const t=$('#tv');if(t.hidden){closeFlies();renderTV();t.hidden=false;setTimeout(()=>t.querySelector('.tvc')?.focus(),60)}else t.hidden=true;renderTasks()}
+function renderTV(){const g=$('#tvg');
+  g.innerHTML=WINS.length?WINS.map(w=>{const t=esc(w.el.querySelector('.bar b').textContent);return `<div class="tvc" role="button" tabindex="0" data-w="${w.id}" aria-label="Switch to ${t}"><div class="tvh">${APPS[w.app].i}<span>${t}</span></div><div class="tvp">${APPS[w.app].i}</div><button class="tvx" aria-label="Close ${t}">×</button></div>`}).join(''):'<p class="tve">No open windows. Open an app from Start.</p>';
+  g.querySelectorAll('.tvc').forEach(c=>{const w=WINS.find(x=>x.id==c.dataset.w);const go=()=>{$('#tv').hidden=true;w.el.classList.remove('min');focus(w)};
+    c.onclick=go;c.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();go()}};
+    c.querySelector('.tvx').onclick=e=>{e.stopPropagation();close(w);renderTV()}})}
+$('#tv').addEventListener('click',e=>{if(e.target.id==='tv'||e.target.id==='tvg'){$('#tv').hidden=true;renderTasks()}});
+/* show desktop */
+let sdList=null;
+$('#sdbtn').onclick=()=>{closeFlies();$('#tv').hidden=true;const vis=WINS.filter(w=>!w.el.classList.contains('min'));
+  if(vis.length){sdList=vis;vis.forEach(minimise)}else if(sdList){sdList.filter(w=>WINS.includes(w)).forEach(w=>{w.el.classList.remove('min');focus(w)});sdList=null}};
+
+/* ---------- flyouts ---------- */
+const FLY=['start','quick','cal'];
+function toggleFly(n){const el=$('#'+n),was=el.hidden;closeFlies();if(was){el.hidden=false;if(n==='start'){$('#q').value='';renderStart();setTimeout(()=>$('#q').focus(),50)}if(n==='cal'){renderCal();renderNC();unread=0;renderBadge()}}
+  $('#qbtn').classList.toggle('on',!$('#quick').hidden);$('#cbtn').classList.toggle('on',!$('#cal').hidden);renderTasks()}
+function closeFlies(){FLY.forEach(n=>$('#'+n).hidden=true);$('#ctx').hidden=true;$('#qbtn').classList.remove('on');$('#cbtn').classList.remove('on');$('#sbtn')?.classList.remove('on')}
+document.addEventListener('pointerdown',e=>{if(!e.target.closest('#snapfly'))SF.hidden=true;if(!e.target.closest('.fly,#bar,#ctx'))closeFlies();if(!e.target.closest('#ctx'))$('#ctx').hidden=true});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){closeFlies();SF.hidden=true;if(!$('#tv').hidden){$('#tv').hidden=true;renderTasks()}}if(e.key==='Meta'||(e.ctrlKey&&e.key==='Escape')){e.preventDefault();toggleFly('start')}});
+$('#qbtn').onclick=e=>{e.stopPropagation();toggleFly('quick')};
+$('#cbtn').onclick=e=>{e.stopPropagation();toggleFly('cal')};
+
+/* start */
+const allFiles=[];(function walk(n,p){n.kids?.forEach(k=>{if(k.kids)walk(k,[...p,k.name]);else allFiles.push({f:k,p})})})(FS,[]);
+function renderStart(){
+  const q=$('#q').value.trim().toLowerCase();
+  const apps=PINNED.filter(id=>(id!=='evo'||S.evo==='1')&&APPS[id].t.toLowerCase().includes(q));
+  $('#pinh').hidden=$('#pins').hidden=!q&&S.spin==='0';$('#rech').hidden=$('#recs').hidden=!q&&S.srec==='0';
+  $('#pins').innerHTML=apps.map(id=>`<button class="app" data-id="${id}">${APPS[id].i}<span>${APPS[id].t}</span></button>`).join('')||'<p style="color:var(--mut);margin:4px">No apps match.</p>';
+  const files=allFiles.filter(x=>x.f.name.toLowerCase().includes(q)).slice(0,q?8:6);
+  $('#rech').textContent=q?'Files':'Recommended';
+  $('#recs').innerHTML=files.map((x,i)=>`<button class="rec" data-i="${allFiles.indexOf(x)}">${fileIcon(x.f)}<span>${esc(x.f.name)}<small>${esc(x.p.join(' › '))}</small></span></button>`).join('');
+  document.querySelectorAll('#pins .app').forEach(b=>b.onclick=()=>{closeFlies();open(b.dataset.id)});
+  document.querySelectorAll('#recs .rec').forEach(b=>b.onclick=()=>{closeFlies();openFile(allFiles[b.dataset.i].f)});
+}
+$('#q').addEventListener('input',renderStart);
+$('#q').addEventListener('keydown',e=>{if(e.key==='Enter'){const b=document.querySelector('#pins .app,#recs .rec');b?.click()}});
+$('#mebtn').onclick=()=>{closeFlies();open('settings','account')};
+$('#qset').onclick=()=>{closeFlies();open('settings')};
+$('#power').onclick=()=>{closeFlies();boot(true)};
+$('#lockb').onclick=()=>{closeFlies();lock()};
+
+/* quick settings */
+const TOG=[['Wi-Fi',1,'<path d="M2 9a15 15 0 0 1 20 0M5.5 12.5a10 10 0 0 1 13 0M9 16a5 5 0 0 1 6 0"/>'],['Bluetooth',1,'<path d="M7 7l10 10-5 5V2l5 5L7 17"/>'],['Airplane',0,'<path d="M21 16v-2l-8-5V3.5a1.5 1.5 0 0 0-3 0V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5z"/>'],['Battery saver',0,'<rect x="3" y="7" width="16" height="10" rx="2"/><path d="M22 11v2"/>'],['Focus',0,'<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/>'],['Night light',0,'<path d="M20 15A8 8 0 1 1 9 4a7 7 0 0 0 11 11z"/>']];
+let tog=store.get('tog',TOG.map(t=>t[1]));
+function renderTog(){$('#tg').innerHTML=TOG.map((t,i)=>`<button class="tgl ${tog[i]?'on':''}" data-i="${i}" aria-pressed="${!!tog[i]}"><span><svg viewBox="0 0 24 24">${t[2]}</svg></span>${t[0]}</button>`).join('');
+  document.querySelectorAll('.tgl').forEach(b=>b.onclick=()=>{const i=+b.dataset.i;tog[i]=tog[i]?0:1;store.set('tog',tog);renderTog();applyQuick();refreshSettings();if(i===4&&tog[i])toast('Focus is on','Notifications are paused.');if(i===3&&tog[i])toast('Battery saver is on','Live wallpaper and glass blur are paused to save memory and power.')})}
+function applyQuick(){const br=+$('#bright').value;$('#dim').style.opacity=(100-br)/130;document.body.style.filter=tog[5]?'sepia(.35) saturate(1.1)':'';
+  const eco=!!tog[3];if(document.body.classList.contains('eco')!==eco){document.body.classList.toggle('eco',eco);applyLook()}}
+$('#bright').oninput=applyQuick;renderTog();applyQuick();
+$('#vol').value=store.get('vol',64);$('#vol').oninput=e=>MUSIC.setVol(+e.target.value);
+
+/* clock + calendar */
+const tick=()=>{const d=new Date();$('#clk').innerHTML=`${d.toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})}<br><span class="ck">${d.toLocaleDateString()}</span>`};
+tick();setInterval(tick,10000);
+let cm=new Date();cm.setDate(1);
+function renderCal(){const now=new Date();$('#calt').textContent=now.toLocaleDateString([],{weekday:'long'});$('#cald').textContent=now.toLocaleDateString([],{month:'long',day:'numeric',year:'numeric'});
+  const y=cm.getFullYear(),m=cm.getMonth(),first=new Date(y,m,1).getDay(),days=new Date(y,m+1,0).getDate(),prev=new Date(y,m,0).getDate();
+  let h=`<div style="grid-column:1/-1;text-align:left;font-weight:600;padding:4px 0 6px">${cm.toLocaleDateString([],{month:'long',year:'numeric'})}</div>`+['Su','Mo','Tu','We','Th','Fr','Sa'].map(d=>`<b>${d}</b>`).join('');
+  for(let i=first-1;i>=0;i--)h+=`<span class="o">${prev-i}</span>`;
+  for(let d=1;d<=days;d++)h+=`<span class="${d===now.getDate()&&m===now.getMonth()&&y===now.getFullYear()?'t':''}">${d}</span>`;
+  const tail=(7-(first+days)%7)%7;for(let d=1;d<=tail;d++)h+=`<span class="o">${d}</span>`;$('#cg').innerHTML=h}
+$('#cp').onclick=()=>{cm.setMonth(cm.getMonth()-1);renderCal()};$('#cx').onclick=()=>{cm.setMonth(cm.getMonth()+1);renderCal()};
+
+/* toast */
+let NLOG=[],unread=0;
+function renderBadge(){const b=$('#cbtn .nb');b.textContent=unread;b.hidden=!unread}
+function renderNC(){$('#ncl').innerHTML=NLOG.length?NLOG.slice().reverse().map(n=>`<div class="nci"><small>${n.d.toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})}</small><b>${esc(n.t)}</b><span>${esc(n.m)}</span></div>`).join(''):'<p class="ncem">No new notifications</p>'}
+$('#ncclr').onclick=()=>{NLOG=[];renderNC()};
+let tt;function toast(t,m){NLOG.push({t,m,d:new Date()});if(NLOG.length>30)NLOG.shift();if($('#cal').hidden){unread++;renderBadge()}else renderNC();
+  if(tog[4]&&t!=='Focus is on')return;$('#tt').textContent=t;$('#tm').textContent=m;$('#toast').hidden=false;clearTimeout(tt);tt=setTimeout(()=>$('#toast').hidden=true,3800)}
+
+/* ---------- desktop icons + context menu ---------- */
+const DICONS=[['This PC','explorer',ICON.explorer],['Evo Browser','browser',ICON.browser],['Evo Music','music',ICON.music],['Welcome to Evo.txt','file:Desktop/Welcome to Evo.txt',ICON.file],['Notes','notes',ICON.notes],['Evo Terminal','term',ICON.term],['Sketch','paint',ICON.paint],['Recycle bin','bin',ICON.trash]];
+const coarse=matchMedia('(pointer:coarse)').matches;
+$('#icons').innerHTML=DICONS.map((d,i)=>`<button class="dic" data-i="${i}">${d[2]}<span>${esc(d[0])}</span></button>`).join('');
+const launch=t=>{if(t.startsWith('file:'))openFile(resolve(t.slice(5).split('/')));else if(t==='bin')toast('Recycle bin','The recycle bin is empty.');else open(t)};
+document.querySelectorAll('.dic').forEach(b=>{b.onclick=()=>{document.querySelectorAll('.dic').forEach(x=>x.classList.toggle('sel',x===b));if(coarse)launch(DICONS[b.dataset.i][1])};b.ondblclick=()=>launch(DICONS[b.dataset.i][1]);b.onkeydown=e=>{if(e.key==='Enter')launch(DICONS[b.dataset.i][1])}});
+desk.addEventListener('pointerdown',e=>{if(e.target===desk||e.target.id==='icons')document.querySelectorAll('.dic').forEach(x=>x.classList.remove('sel'))});
+desk.addEventListener('contextmenu',e=>{if(e.target.closest('.win'))return;e.preventDefault();
+  const m=$('#ctx');m.innerHTML=`<button data-c="refresh">Refresh</button><button data-c="notes">New note</button><button data-c="term">Open in Terminal</button><hr><button data-c="wall">Next wallpaper</button><button data-c="pers">Personalise</button><button data-c="about">About Evo OS</button>`;
+  m.hidden=false;m.style.left=Math.min(e.clientX,innerWidth-230)+'px';m.style.top=Math.min(e.clientY,innerHeight-280)+'px';
+  m.querySelectorAll('button').forEach(b=>b.onclick=()=>{m.hidden=true;const c=b.dataset.c;
+    if(c==='refresh'){desk.style.opacity=.6;setTimeout(()=>desk.style.opacity=1,120)}else if(c==='wall'){S.wall=(S.wall+1)%WALLS.length;store.set('wall',S.wall);applyLook();refreshSettings()}else if(c==='pers')open('settings');else open(c)})});
+
+/* ---------- open file ---------- */
+function openFile(f){if(!f)return;if(f.kids)return open('explorer',f);
+  if(f.img!=null){const w=open('settings','pers');toast('Picture','Use it as your wallpaper from Personalise.');return}
+  if(f.music)return open('music',f.music);
+  open('notes',f)}
+
+/* ===== File Explorer ===== */
+function explorer(el,w,start){
+  let path=[];if(start){(function find(n,p){n.kids?.forEach(k=>{if(k===start)path=[...p,k.name];else if(k.kids)find(k,[...p,k.name])})})(FS,[])}
+  const hist=[];
+  const nav=['Desktop','Documents','Pictures','Music','Downloads'];
+  el.innerHTML=`<div class="ex"><nav>${'<button data-p="">'+ICON.explorer+'This PC</button>'+nav.map(n=>`<button data-p="${n}">${ICON.folder}${n}</button>`).join('')}</nav><main><div class="crumb"><button data-b aria-label="Back">←</button><button data-u aria-label="Up">↑</button><div></div></div><div class="files"></div><div class="status"></div></main></div>`;
+  const draw=()=>{const n=resolve(path);el.querySelector('.crumb div').textContent=['This PC',...path].join('  ›  ');
+    w.setTitle(path.length?path[path.length-1]:'File Explorer');
+    el.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.p===(path[0]||'')));
+    el.querySelector('.files').innerHTML=n.kids.length?n.kids.map((k,i)=>`<button class="fi" data-i="${i}">${fileIcon(k)}<span>${esc(k.name)}</span></button>`).join(''):'<p style="color:var(--mut);grid-column:1/-1;text-align:center;margin-top:40px">This folder is empty.</p>';
+    el.querySelector('.status').textContent=n.kids.length+' item'+(n.kids.length===1?'':'s');
+    el.querySelectorAll('.fi').forEach(b=>{const k=n.kids[b.dataset.i];const go=()=>{if(k.kids){hist.push(path);path=[...path,k.name];draw()}else openFile(k)};b.ondblclick=go;if(coarse)b.onclick=go;b.onkeydown=e=>{if(e.key==='Enter')go()}})};
+  el.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{hist.push(path);path=b.dataset.p?[b.dataset.p]:[];draw()});
+  el.querySelector('[data-b]').onclick=()=>{if(hist.length){path=hist.pop();draw()}};
+  el.querySelector('[data-u]').onclick=()=>{if(path.length){hist.push(path);path=path.slice(0,-1);draw()}};
+  draw()}
+
+/* ===== Notes ===== */
+function notes(el,w,f){
+  const key=f?'file:'+f.name:'scratch';const saved=store.get('notes',{});
+  el.innerHTML=`<div class="nt"><div class="menu"><button data-n>New</button><button data-s>Save</button><button data-c>Copy all</button><input placeholder="Find" aria-label="Find in note"></div><textarea spellcheck="false" aria-label="Note text"></textarea><div class="status"></div></div>`;
+  const ta=el.querySelector('textarea'),st=el.querySelector('.status');
+  ta.value=saved[key]??(f?f.text:'');w.setTitle((f?f.name:'Untitled')+' — Notes');
+  const info=m=>{st.textContent=(m?m+' · ':'')+ta.value.length+' characters · '+(ta.value.trim()?ta.value.trim().split(/\s+/).length:0)+' words'};
+  const save=()=>{const s=store.get('notes',{});s[key]=ta.value;store.set('notes',s);if(f)f.text=ta.value;info('Saved')};
+  let t;ta.oninput=()=>{info('Editing');clearTimeout(t);t=setTimeout(save,700)};
+  el.querySelector('[data-s]').onclick=save;el.querySelector('[data-n]').onclick=()=>open('notes',{name:'Untitled '+(WID+1)+'.txt',text:''});
+  el.querySelector('[data-c]').onclick=async()=>{try{await navigator.clipboard.writeText(ta.value);info('Copied')}catch(e){ta.select();info('Press Ctrl+C to copy')}};
+  el.querySelector('input').onkeydown=e=>{if(e.key==='Enter'){const q=e.target.value;if(!q)return;const i=ta.value.toLowerCase().indexOf(q.toLowerCase(),ta.selectionEnd);const j=i<0?ta.value.toLowerCase().indexOf(q.toLowerCase()):i;if(j>=0){ta.focus();ta.setSelectionRange(j,j+q.length)}else info('Not found')}};
+  info();setTimeout(()=>ta.focus(),30)}
+
+/* ===== Calculator ===== */
+function calc(el,w){
+  const K=['%','CE','C','⌫','1/x','x²','√','÷','7','8','9','×','4','5','6','−','1','2','3','+','±','0','.','='];
+  el.innerHTML=`<div class="calc"><div class="scr"><small></small><div>0</div></div><div class="keys">${K.map(k=>`<button class="${/[÷×−+%]|1\/x|x²|√|CE|C|⌫/.test(k)&&k!=='='?'op':''} ${k==='='?'eq':''}">${k}</button>`).join('')}</div></div>`;
+  let cur='0',acc=null,op=null,fresh=false;const scr=el.querySelector('.scr div'),his=el.querySelector('.scr small');
+  const fmt=n=>{if(!isFinite(n))return 'Cannot divide by zero';return String(+n.toPrecision(12))};
+  const run=(a,b,o)=>o==='+'?a+b:o==='−'?a-b:o==='×'?a*b:a/b;
+  const show=()=>{scr.textContent=cur;his.textContent=op?fmt(acc)+' '+op:''};
+  const press=k=>{
+    if(/^\d$/.test(k)){cur=fresh||cur==='0'?k:cur+k;fresh=false}
+    else if(k==='.'){if(fresh){cur='0';fresh=false}if(!cur.includes('.'))cur+='.'}
+    else if('+−×÷'.includes(k)){if(op&&!fresh)acc=run(acc,+cur,op);else if(!op)acc=+cur;op=k;fresh=true;cur=fmt(acc)}
+    else if(k==='='){if(op){his.textContent=fmt(acc)+' '+op+' '+cur+' =';cur=fmt(run(acc,+cur,op));op=null;acc=null;fresh=true;scr.textContent=cur;return}}
+    else if(k==='C'){cur='0';acc=null;op=null}else if(k==='CE')cur='0';
+    else if(k==='⌫'){cur=cur.length>1?cur.slice(0,-1):'0'}
+    else if(k==='±')cur=fmt(-cur);else if(k==='%')cur=fmt(acc!=null?acc*cur/100:cur/100);
+    else if(k==='1/x'){cur=fmt(1/cur);fresh=true}else if(k==='x²'){cur=fmt(cur*cur);fresh=true}else if(k==='√'){cur=fmt(Math.sqrt(cur));fresh=true}
+    show()};
+  el.querySelectorAll('.keys button').forEach(b=>b.onclick=()=>press(b.textContent));
+  w.el.tabIndex=-1;w.el.addEventListener('keydown',e=>{const m={'*':'×','/':'÷','-':'−','+':'+','Enter':'=','=':'=','Backspace':'⌫','Escape':'C','.':'.'};const k=/^\d$/.test(e.key)?e.key:m[e.key];if(k){e.preventDefault();press(k)}});
+  setTimeout(()=>w.el.focus(),30)}
+
+/* ===== Terminal ===== */
+function term(el,w){
+  let cwd=[];el.innerHTML=`<div class="term"><div class="out"></div><form><span class="p"></span><input aria-label="Command" autocomplete="off" spellcheck="false"></form></div>`;
+  const out=el.querySelector('.out'),inp=el.querySelector('input'),pr=el.querySelector('form .p'),box=el.querySelector('.term');
+  const P=()=>`evo@evolutions:~/${cwd.join('/')}$`;const hist=[];let hi=0;
+  const print=(t,c='')=>{const d=document.createElement('div');d.className='l '+c;d.textContent=t;out.appendChild(d)};
+  const CMDS={
+   help:()=>'Commands: help, ls, cd <dir>, cat <file>, open <app>, apps, echo <text>, date, whoami, neofetch, wall <1-6>, clear, exit',
+   ls:()=>{const n=resolve(cwd);return n.kids.map(k=>k.kids?k.name+'/':k.name).join('    ')||'(empty)'},
+   cd:a=>{if(!a||a==='~'){cwd=[];return''}if(a==='..'){cwd.pop();return''}const n=resolve([...cwd,a]);if(n?.kids){cwd.push(a);return''}throw'cd: no such folder: '+a},
+   cat:a=>{const n=resolve([...cwd,a||'']);if(n&&n.text!=null)return n.text;throw'cat: cannot read: '+(a||'')},
+   open:a=>{if(APPS[a]){open(a);return'Opening '+APPS[a].t}throw'open: unknown app. Try: apps'},
+   apps:()=>Object.keys(APPS).map(k=>k+'  —  '+APPS[k].t).join('\n'),
+   echo:a=>a||'',date:()=>new Date().toString(),whoami:()=>'evo',
+   wall:a=>{const i=+a-1;/*1-based*/if(WALLS[i]){S.wall=i;store.set('wall',i);applyLook();refreshSettings();return'Wallpaper: '+WALLS[i].n}throw'wall: pick 1-'+WALLS.length},
+   neofetch:()=>`   ██████     ✦     evo@evolutions\n   ██                --------------\n   ████████         OS: Evo OS 1.3 "Genesis"\n   ██                Shell: evosh 0.9\n   ███████████      Theme: ${WALLS[S.wall].n}\n                    Accent: ${S.acc}\n                    Windows open: ${WINS.length}`,
+   clear:()=>{out.innerHTML='';return''},exit:()=>{close(w);return''}
+  };
+  print('Evo Terminal — evosh 0.9. Type "help" to see commands.','g');
+  pr.textContent=P();
+  el.querySelector('form').onsubmit=e=>{e.preventDefault();const v=inp.value.trim();inp.value='';print(P()+' '+v,'p');if(v){hist.push(v);hi=hist.length}
+    const [c,...r]=v.split(' ');if(c){try{if(!CMDS[c])throw c+': command not found';const o=CMDS[c](r.join(' '));if(o)print(o,c==='neofetch'?'g':'')}catch(err){print(String(err),'e')}}
+    pr.textContent=P();box.scrollTop=box.scrollHeight};
+  inp.onkeydown=e=>{if(e.key==='ArrowUp'&&hi>0){inp.value=hist[--hi];e.preventDefault()}if(e.key==='ArrowDown'){inp.value=hist[++hi]??'';hi=Math.min(hi,hist.length)}};
+  box.onclick=()=>{if(!getSelection().toString())inp.focus()};setTimeout(()=>inp.focus(),30)}
+
+/* ===== Sketch ===== */
+function paint(el,w){
+  const C=['#14161c','#ffffff','#e8452c','#ffb36b','#f7e463','#1aa37a','#2f7bff','#8a5cff','#ff5c8a'];let col=C[6],size=6;
+  el.innerHTML=`<div class="paint"><div class="menu" style="flex-wrap:wrap">${C.map(c=>`<button class="sw ${c===col?'on':''}" style="background:${c}" data-c="${c}" aria-label="Colour ${c}"></button>`).join('')}<input type="range" min="1" max="40" value="6" aria-label="Brush size" style="width:110px;margin-left:8px;flex:none"><button data-u>Undo</button><button data-x>Clear</button></div><div style="flex:1;position:relative"><canvas></canvas></div></div>`;
+  const cv=el.querySelector('canvas'),cx=cv.getContext('2d');const undo=[];
+  const fit=()=>{const r=cv.parentElement.getBoundingClientRect();if(!r.width)return;const img=cv.width?cx.getImageData(0,0,cv.width,cv.height):null;cv.width=r.width;cv.height=r.height;cv.style.position='absolute';cx.fillStyle='#fff';cx.fillRect(0,0,cv.width,cv.height);if(img)cx.putImageData(img,0,0)};
+  const paintRO=new ResizeObserver(fit);paintRO.observe(cv.parentElement);w.onclose=()=>paintRO.disconnect();
+  let on=false,lx,ly;const pos=e=>{const r=cv.getBoundingClientRect();return[e.clientX-r.left,e.clientY-r.top]};
+  cv.onpointerdown=e=>{on=true;undo.push(cx.getImageData(0,0,cv.width,cv.height));if(undo.length>30)undo.shift();[lx,ly]=pos(e);cv.setPointerCapture(e.pointerId);cv.onpointermove(e)};
+  cv.onpointermove=e=>{if(!on)return;const[x,y]=pos(e);cx.strokeStyle=col;cx.lineWidth=size;cx.lineCap=cx.lineJoin='round';cx.beginPath();cx.moveTo(lx,ly);cx.lineTo(x+.01,y);cx.stroke();lx=x;ly=y};
+  cv.onpointerup=()=>on=false;
+  el.querySelectorAll('.sw').forEach(b=>b.onclick=()=>{col=b.dataset.c;el.querySelectorAll('.sw').forEach(x=>x.classList.toggle('on',x===b))});
+  el.querySelector('input').oninput=e=>size=+e.target.value;
+  el.querySelector('[data-u]').onclick=()=>{const u=undo.pop();if(u)cx.putImageData(u,0,0)};
+  el.querySelector('[data-x]').onclick=()=>{undo.push(cx.getImageData(0,0,cv.width,cv.height));cx.fillStyle='#fff';cx.fillRect(0,0,cv.width,cv.height)}}
+
+/* ===== Settings ===== */
+const setWins=new Set();
+function refreshSettings(){setWins.forEach(f=>f())}
+const seg=(k,o,cur=S[k])=>`<div class="seg" role="group" data-k="${k}">${o.map(([v,t])=>`<button data-v="${v}" class="${cur===v?'on':''}" aria-pressed="${cur===v}">${t}</button>`).join('')}</div>`;
+const SLEEPOPT=[['30','30 sec'],['60','1 min'],['300','5 min'],['1800','30 min'],['0','Never']];
+function memInfo(){const m=performance.memory;return m?`${(m.usedJSHeapSize/1048576).toFixed(1)} MB used by this page's scripts (reported by Chrome)`:'Not reported by this browser'}
+function tabCounts(){let a=0,z=0;BROWSERS.forEach(b=>b.tabs.forEach(t=>t.el?a++:z++));return[a,z]}
+function setSeg(k,v){if(k==='eco'){tog[3]=+v;store.set('tog',tog);renderTog();applyQuick();refreshSettings()}else setPref(k,v);
+  if(k==='evo'){if(v==='0')WINS.filter(w=>w.app==='evo').forEach(close);renderTasks();toast(v==='1'?'Evo is on':'Evo is off',v==='1'?'Find Evo on the taskbar and in Start.':'Evo is hidden and won\'t learn until you turn it back on.')}
+  if(k==='evolearn')EVOWINS.forEach(f=>f())}
+/* Evo Update on an installed Evo OS: real Debian security and stability updates via evo-setupd */
+const updApi=(a,b)=>fetch('/api/updates',b?{method:'POST',headers:{'X-Evo':'1','Content-Type':'application/json'},body:JSON.stringify(Object.assign({action:a},b))}:{headers:{'X-Evo':'1'}})
+  .then(async r=>{const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||'Evo Update isn\'t responding.');return j});
+const whenTxt=t=>t?new Date(t).toLocaleString([],{dateStyle:'medium',timeStyle:'short'}):'never';
+function nativeUpdates(sec,still){
+  const top=sec.querySelector('.card.upd');
+  if(!EVO_NATIVE.installed){top.innerHTML=`<img class="blogo" src="${BLOGO()}" alt=""><div><b>Install Evo OS to get updates</b><small>You're running Evo OS live from the ISO. Restart from the ISO and choose Install to get security updates.</small></div>`;return}
+  top.insertAdjacentHTML('afterend',`<div class="card" data-dk></div><div class="card" data-nl hidden></div><div class="card">${row('Automatic security updates','Evo OS checks every day and installs security fixes by itself.','<div class="seg" role="group" data-auto><button data-v="1">On</button><button data-v="0">Off</button></div>')}${row('System','',`<small data-sys></small>`)}</div>`);
+  const us=top.querySelector('[data-us]'),lc=top.querySelector('[data-lc]'),bt=top.querySelector('[data-chk]'),nl=sec.querySelector('[data-nl]');
+  let st=null,poll=0,busy=false;const dk=sec.querySelector('[data-dk]');
+  const paintDesk=()=>{const d=st.desktop;if(!d){dk.hidden=true;return}const a=d.available;
+    dk.innerHTML=`<div class="upd"><img class="slogo" src="${SLOGO()}" alt="" style="width:40px;height:40px"><div style="flex:1"><b>${d.state==='installing'?`<span class="spin"></span>${esc(d.step)} · ${d.pct}%`:a?`Evo OS ${esc(a.version)}${a.name?` "${esc(a.name)}"`:''} is ready`:`Evo OS ${esc(d.version)}${d.name?` "${esc(d.name)}"`:''}`}</b>
+      <small>${d.state==='error'||d.error?esc(d.error):a?`You have Evo OS ${esc(d.version)}. Your settings and files stay as they are.`:d.feed?'The Evo OS desktop is up to date.':'Evo OS desktop updates aren\'t set up on this PC.'}</small></div>
+      ${a&&d.state!=='installing'?'<button class="btn" data-dact="desktop_install">Update Evo OS</button>':''}</div>
+      ${a&&a.notes&&a.notes.length?`<h4 style="margin-top:14px">What's new in ${esc(a.version)}</h4><ul class="news">${a.notes.slice(0,12).map(n=>`<li>${esc(n)}</li>`).join('')}</ul>`:''}
+      ${d.previous&&!a&&d.state!=='installing'?row('Go back',`Return to the Evo OS version you had before${d.previous==='builtin'?'':' ('+esc(d.previous)+')'}.`,'<button class="btn" data-dact="desktop_rollback">Go back</button>'):''}`;
+    dk.querySelectorAll('[data-dact]').forEach(b=>b.onclick=()=>{if(busy)return;busy=true;b.disabled=true;
+      updApi(b.dataset.dact,{}).then(j=>{const was=st.desktop.version;st=j;paint();if(b.dataset.dact==='desktop_rollback')reloadDesk()}).catch(e=>toast('Evo Update',e.message)).finally(()=>busy=false)})};
+  const reloadDesk=()=>{toast('Evo Update','Restarting Evo OS…');store.set('updreturn',1);setTimeout(()=>location.reload(),1500)};
+  const paint=()=>{if(!st)return;paintDesk();const n=st.available.length,sec_n=st.available.filter(u=>u.security).length;
+    sec.querySelectorAll('[data-auto] button').forEach(b=>{const on=(b.dataset.v==='1')===st.auto;b.classList.toggle('on',on);b.setAttribute('aria-pressed',on)});
+    sec.querySelector('[data-sys]').textContent=`${st.system} · Linux ${st.kernel}`;
+    lc.textContent=`Last checked: ${whenTxt(st.last_check)}`+(st.last_auto?` · Automatic update: ${whenTxt(st.last_auto)}`:'');
+    bt.disabled=false;bt.hidden=false;
+    if(st.state==='checking'){us.innerHTML='<span class="spin"></span>Checking for updates…';bt.hidden=true}
+    else if(st.state==='installing'){us.innerHTML=`<span class="spin"></span>${esc(st.step)} · ${st.pct}%`;bt.hidden=true}
+    else if(st.state==='error'){us.textContent=st.error;bt.textContent='Try again';bt.dataset.a='check'}
+    else if(st.restart){us.textContent='Restart to finish updating';bt.textContent='Restart now';bt.dataset.a='restart'}
+    else if(n){us.textContent=`${n} update${n>1?'s':''} ready${sec_n?` (${sec_n} security)`:''}`;bt.textContent='Install now';bt.dataset.a='install'}
+    else{us.textContent='You\'re up to date';bt.textContent='Check for updates';bt.dataset.a='check'}
+    nl.hidden=!n||st.state==='installing';
+    if(n)nl.innerHTML=`<h4>Ready to install</h4><dl>${st.available.slice(0,40).map(u=>`<dt>${esc(u.name)}${u.security?' · security':''}</dt><dd>${esc(u.from?u.from+' → ':'')}${esc(u.to)}</dd>`).join('')}${n>40?`<dt>…and ${n-40} more</dt><dd></dd>`:''}</dl>`;
+    clearTimeout(poll);if(still()&&sec.isConnected&&(st.state==='checking'||st.state==='installing'||(st.desktop&&st.desktop.state==='installing')))poll=setTimeout(load,1500)};
+  const load=()=>updApi('state').then(j=>{const was=st&&st.state,dwas=st&&st.desktop&&st.desktop.state;st=j;paint();
+      if(dwas==='installing'&&j.desktop.state==='idle')reloadDesk();
+      if(was==='installing'&&j.state==='idle')toast('Evo Update',j.restart?'Updates installed. Restart to finish.':'Updates installed. Evo OS is up to date.');
+      if(was==='checking'&&j.state==='idle'&&!j.available.length&&!(j.desktop&&j.desktop.available))toast('Evo Update','You\'re up to date.')})
+    .catch(e=>{us.textContent=e.message});
+  bt.onclick=()=>{if(busy)return;busy=true;const a=bt.dataset.a||'check';
+    if(a==='restart'){us.innerHTML='<span class="spin"></span>Restarting…';bt.hidden=true}
+    updApi(a,{}).then(j=>{st=j;paint()}).catch(e=>toast('Evo Update',e.message)).finally(()=>busy=false)};
+  sec.querySelectorAll('[data-auto] button').forEach(b=>b.onclick=()=>updApi('auto',{on:b.dataset.v==='1'}).then(j=>{st=j;paint();toast('Evo Update',j.auto?'Automatic security updates are on.':'Automatic security updates are off.')}).catch(e=>toast('Evo Update',e.message)));
+  load()}
+/* once after start: refresh the update list if it's more than a day old and say when updates are waiting */
+function bootUpdateCheck(){if(!window.EVO_NATIVE||!EVO_NATIVE.installed)return;
+  if(store.get('updreturn',0)){store.set('updreturn',0);setTimeout(()=>toast('Evo Update',`You're on Evo OS ${EVO_NATIVE.version.version}${EVO_NATIVE.version.name?' "'+EVO_NATIVE.version.name+'"':''}.`),1500)}
+  const tell=j=>{if(j.desktop&&j.desktop.available)toast('Evo Update',`Evo OS ${j.desktop.available.version} is ready. Open Settings › Evo Update to install it.`);if(j.restart)toast('Evo Update','Restart to finish installing updates.');else if(j.available.length)toast('Evo Update',`${j.available.length} update${j.available.length>1?'s are':' is'} ready. Open Settings › Evo Update to install.`)};
+  const wait=()=>updApi('state').then(j=>j.state==='checking'?setTimeout(wait,5000):j.state==='idle'&&tell(j)).catch(()=>{});
+  updApi('state').then(j=>{if(j.state==='idle'&&Date.now()-j.last_check>864e5)updApi('check',{}).then(()=>setTimeout(wait,5000)).catch(()=>{});else if(j.state==='idle')tell(j)}).catch(()=>{})}
+setTimeout(bootUpdateCheck,25000);
+const row=(l,sub,c)=>`<div class="row"><div>${l}${sub?`<small>${sub}</small>`:''}</div>${c}</div>`;
+function settings(el,w,tab){
+  const T={pers:'Personalise',taskbar:'Taskbar & Start',evo:'Evo AI',system:'System',update:'Evo Update',account:'Account',about:'About'};let cur=tab||'pers';
+  el.innerHTML=`<div class="set"><nav>${Object.entries(T).map(([k,v])=>`<button data-t="${k}">${v}</button>`).join('')}</nav><section></section></div>`;
+  const sec=el.querySelector('section');
+  const draw=()=>{el.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.t===cur));
+    if(cur==='pers'){sec.innerHTML=`<h2>Personalise</h2><div class="prev" data-bg="${S.wall}"></div>
+      <div class="card"><h4>Wallpaper</h4><div class="walls">${WALLS.map((x,i)=>`<button data-w="${i}" class="${i===S.wall?'on':''}" data-bg="${i}" aria-label="${x.n}"><span>${x.n}</span>${x.live?'<i class="lv">LIVE</i>':''}</button>`).join('')}</div></div>
+      <div class="card"><h4>Accent colour</h4><div class="accs">${ACC.map(c=>`<button data-c="${c}" class="${c===S.acc?'on':''}" style="background:${c}" aria-label="Accent ${c}"></button>`).join('')}<input type="color" value="${S.acc}" aria-label="Pick any accent colour" title="Pick any colour"></div></div>
+      <div class="card"><h4>Evo OS logo</h4><p style="margin:0 0 10px;color:var(--mut)">Used on the startup screen, lock screen, About and more. From the Genesis Ultra HD package.</p><div class="lgs" role="group" aria-label="Logo design">${LOGOS.map(([v,t])=>`<button data-logo="${v}" class="${S.logo===v?'on':''}" aria-pressed="${S.logo===v}"><img src="${v==='0'?'assets/logo.png':'assets/logo'+v+'.png'}" alt="">${t}</button>`).join('')}</div>${row('Lock screen','Evo emblem shows your logo on a sharp 4K cosmic background.',seg('lockst',[['fantasy','Fantasy scenes'],['emblem','Evo emblem']]))}</div>
+      <div class="card"><h4>Windows</h4>${row('Corners','',seg('wround',[['square','Square'],['normal','Rounded'],['round','Extra round']]))}${row('Transparent windows','See your wallpaper through frosted glass.',seg('wglass',[['1','On'],['0','Off']]))}${row('Accent colour on title bars','',seg('wtitle',[['1','On'],['0','Off']]))}${row('Window animations','',seg('anim',[['1','On'],['0','Off']]))}${row('Remember window size and position','Apps reopen where you left them.',seg('wmem',[['1','On'],['0','Off']]))}<button class="bbtn" data-rw style="margin-top:8px">Reset window positions</button></div>
+      <div class="card"><h4>Desktop and text</h4>${row('Desktop icons','',seg('icons',[['s','Small'],['m','Medium'],['l','Large'],['hide','Hidden']]))}${row('Text size in apps','',seg('tsize',[['s','Small'],['m','Normal'],['l','Large']]))}</div>
+      <div class="card"><h4>Light or dark</h4>${row('Choose your mode','Auto follows your device\'s appearance setting.',seg('theme',[['light','Light'],['dark','Dark'],['auto','Auto']]))}</div>`;
+      sec.querySelectorAll('[data-bg]').forEach(d=>{const x=WALLS[d.dataset.bg];d.style.backgroundImage=x.t&&!d.classList.contains('prev')?`url(${x.t})`:x.v});
+      sec.querySelectorAll('[data-w]').forEach(b=>b.onclick=()=>{S.wall=+b.dataset.w;store.set('wall',S.wall);applyLook();refreshSettings()});
+      sec.querySelectorAll('[data-c]').forEach(b=>b.onclick=()=>{S.acc=b.dataset.c;store.set('acc',S.acc);applyLook();refreshSettings()});
+      sec.querySelector('.accs input[type=color]').onchange=e=>{S.acc=e.target.value;store.set('acc',S.acc);applyLook();refreshSettings()};
+      sec.querySelector('[data-rw]').onclick=()=>{store.set('wpos',{});toast('Window positions reset','Apps will open in their default size and place.')}}
+    else if(cur==='taskbar'){sec.innerHTML=`<h2>Taskbar &amp; Start</h2>
+      <div class="card"><h4>Taskbar</h4>${row('Taskbar position','Put the taskbar at the bottom or top of the screen.',seg('tbpos',[['bottom','Bottom'],['top','Top']]))}${row('Taskbar size','Small fits more on the screen.',seg('tbsize',[['normal','Normal'],['small','Small']]))}</div>
+      <div class="card"><h4>Start</h4>${row('Start size','',seg('ssize',[['small','Small'],['auto','Automatic'],['large','Large']]))}${row('Show Pinned','',seg('spin',[['1','On'],['0','Off']]))}${row('Show Recommended','',seg('srec',[['1','On'],['0','Off']]))}${row('Show account name','',seg('sname',[['1','On'],['0','Off']]))}</div>
+      <div class="card"><h4>Snap windows</h4><p style="margin:0;color:var(--mut)">Drag a window to the left or right edge to fill half the screen, into a corner for a quarter, or to the top to maximise. Hover the maximise button to pick a layout.</p></div>`}
+    else if(cur==='update'){const lc=store.get('lastcheck',null);sec.innerHTML=`<h2>Evo Update</h2>
+      <div class="card upd"><img class="blogo" src="${BLOGO()}" alt=""><div><b data-us>You're up to date</b><small data-lc>Last checked: ${lc?new Date(lc).toLocaleString([],{dateStyle:'medium',timeStyle:'short'}):'never'}</small></div><button class="btn" data-chk>Check for updates</button></div>
+      <div class="card"><h4>What's new in Evo OS 1.3 "Genesis"</h4><ul class="news">
+        <li><b>Genesis Ultra HD</b>: the new Genesis wallpaper (live and still), three logo designs to choose from in Personalise (with sharp vector versions on the Start button), an Evo emblem lock screen in native 4K, and the official Evo colour palette.</li>
+        <li><b>Devices &amp; drivers</b>: Evo OS detects your graphics card, processor, memory, screen, audio, controllers and more, and shows where to get the right drivers.</li>
+        <li><b>Evo Music</b>: four original songs composed live, plus your own music files, with a visualiser, shuffle, repeat and controls in Quick settings.</li>
+        <li><b>Personalise your windows</b>: square, rounded or extra-round corners, transparent glass windows, accent-coloured title bars, window animations, apps that reopen where you left them, desktop icon size, text size and any accent colour you like.</li>
+        <li><b>Evo AI</b>: an assistant that answers questions and controls your desktop, learns your preferences as you use it, and can be turned on or off in Settings › Evo AI.</li></ul></div>
+      <div class="card"><h4>New in 1.2</h4><ul class="news">
+        <li><b>Evo Browser</b> with sleeping tabs: tabs you aren't using free their memory and wake when you click them.</li>
+        <li><b>Lighter on memory</b> in Chrome and Firefox: wallpapers load at your screen's size, the live wallpaper pauses when it's covered, and closed apps give their memory back.</li>
+        <li><b>Battery saver</b> now also pauses the live wallpaper and glass blur.</li></ul></div>
+      <div class="card"><h4>Also new since 1.1 · 2026 Update</h4><ul class="news">
+        <li><b>Snap layouts</b>: drag a window to an edge or corner, or hover the maximise button.</li>
+        <li><b>Task view</b>: see every open window and jump between them from the taskbar.</li>
+        <li><b>Notification centre</b>: missed notifications wait above the calendar.</li>
+        <li><b>Taskbar</b>: move it to the top of the screen, or make it smaller.</li>
+        <li><b>Start</b>: Small, Automatic or Large size, and show or hide Pinned, Recommended and your name.</li>
+        <li><b>Light, dark or auto</b> mode in Personalise.</li>
+        <li><b>Show desktop</b>: click the far right corner of the taskbar.</li></ul></div>
+      <div class="card"><h4>Update history</h4><dl><dt>1.3 "Genesis"</dt><dd>Evo AI · December 2026</dd><dt>1.2 "Genesis"</dt><dd>Memory update · December 2026</dd><dt>1.1 "Genesis"</dt><dd>2026 Update · December 2026</dd><dt>1.0 "Genesis"</dt><dd>First release</dd></dl></div>`;
+      if(window.EVO_NATIVE){nativeUpdates(sec,()=>cur==='update');return}
+      const cb=sec.querySelector('[data-chk]');cb.onclick=()=>{cb.disabled=true;sec.querySelector('[data-us]').innerHTML='<span class="spin"></span>Checking for updates…';
+        setTimeout(()=>{store.set('lastcheck',Date.now());if(cur==='update')draw();toast('Evo Update','You\'re up to date. Evo OS 1.3 "Genesis" is the latest version.')},1600)}}
+    else if(cur==='evo'){const ta=topApps();sec.innerHTML=`<h2>Evo AI</h2>
+      <div class="card">${row('Evo assistant','When off, Evo is hidden and doesn\'t learn.',seg('evo',[['1','On'],['0','Off']]))}${row('Learn from my use','Evo remembers what you tell it about yourself and which apps you use, to personalise its help.',seg('evolearn',[['1','On'],['0','Off']]))}</div>
+      <div class="card"><h4>What Evo has learned</h4>${EVOMEM.length?`<ul class="mems">${EVOMEM.map((m,i)=>`<li><span>${esc(m.t)}</span><button data-fm="${i}" aria-label="Forget: ${esc(m.t)}">×</button></li>`).join('')}</ul>`:'<p class="mut">Nothing yet. Tell Evo about yourself, like your name or your favourite wallpaper.</p>'}
+        <p class="mut">Most-used apps: ${ta.length?esc(ta.join(', ')):'none yet'}</p><button class="bbtn" data-fa>Forget everything</button></div>
+      <div class="card"><h4>Privacy</h4><p class="mut" style="margin:0">What Evo learns is saved only in this browser. Your messages to Evo are answered by Claude, the AI behind Evo.</p></div>`;
+      sec.querySelectorAll('[data-fm]').forEach(b=>b.onclick=()=>{EVOMEM.splice(+b.dataset.fm,1);store.set('evomem',EVOMEM);draw()});
+      sec.querySelector('[data-fa]').onclick=()=>{EVOMEM=[];EVOUSE={apps:{},hours:{}};store.set('evomem',EVOMEM);store.set('evouse',EVOUSE);draw();toast('Evo forgot everything','What Evo learned has been erased.')}}
+    else if(cur==='system'){const ua=navigator.userAgent;sec.innerHTML=`<h2>System</h2><div class="card"><h4>Display</h4><dl><dt>Resolution</dt><dd>${screen.width} × ${screen.height}</dd><dt>Desktop area</dt><dd>${desk.clientWidth} × ${desk.clientHeight}</dd><dt>Scale</dt><dd>${Math.round(devicePixelRatio*100)}%</dd></dl></div>
+      <div class="card"><h4>Memory</h4><dl><dt>Page memory</dt><dd>${memInfo()}</dd><dt>Browser tabs</dt><dd>${tabCounts()[0]} awake · ${tabCounts()[1]} sleeping</dd><dt>Wallpaper size</dt><dd>${TIER==='s'?'1280 × 720':TIER==='m'?'1920 × 1080':'2560 × 1440'}, matched to your screen</dd></dl>
+        ${row('Battery saver','Pauses the live wallpaper and glass blur to save memory and power.',seg('eco',[['1','On'],['0','Off']],tog[3]?'1':'0'))}
+        ${row('Sleep inactive browser tabs after','A sleeping tab frees its memory and wakes when you click it.',seg('bsleep',SLEEPOPT))}
+        <p style="margin:10px 0 0;color:var(--mut);font-size:13px">For exact numbers, Chrome's Task Manager (Shift+Esc) and Firefox's about:processes show memory per tab.</p></div>
+      <div class="card"><h4>Devices and drivers</h4><p style="margin:0 0 10px;color:var(--mut)">See the hardware Evo OS found on this computer and where to get its drivers.</p><button class="bbtn" data-dev>Open Devices &amp; drivers</button></div>
+      <div class="card"><h4>Processes</h4><dl><dt>Open windows</dt><dd>${WINS.length}</dd><dt>CPU threads</dt><dd>${navigator.hardwareConcurrency||'—'}</dd><dt>Language</dt><dd>${esc(navigator.language)}</dd></dl></div>
+      <div class="card"><h4>Reset</h4><p style="margin:0 0 10px;color:var(--mut)">Clears saved notes, wallpaper and accent in this browser.</p><button data-r style="padding:10px 16px;border-radius:6px;background:var(--hov);min-height:44px">Reset Evo OS</button></div>`;
+      sec.querySelector('[data-dev]').onclick=()=>open('devices');
+      sec.querySelector('[data-r]').onclick=()=>{try{Object.keys(localStorage).filter(k=>k.startsWith('evo.')).forEach(k=>localStorage.removeItem(k))}catch(e){}S={...DEF};EVOMEM=[];EVOUSE={apps:{},hours:{}};tog=TOG.map(t=>t[1]);renderTog();applyQuick();applyLook();refreshSettings();toast('Evo OS reset','Settings are back to their defaults.')}}
+    else if(cur==='account'){sec.innerHTML=`<h2>Account</h2><div class="card" style="display:flex;gap:16px;align-items:center"><span class="av" style="width:64px;height:64px;font-size:26px">E</span><div><b style="font-size:18px;font-weight:600">${esc(window.EVO_NATIVE&&window.EVO_NATIVE.name||'Evo user')}</b><div style="color:var(--mut)">Local account · Administrator</div></div></div><div class="card"><h4>Sign-in options</h4><p style="margin:0;color:var(--mut)">This is a browser desktop, so there is no password to set.</p></div>`}
+    else{sec.innerHTML=`<h2>About</h2><div class="card"><dl><dt>Edition</dt><dd>Evo OS Home</dd><dt>Version</dt><dd>${window.EVO_NATIVE&&EVO_NATIVE.version?esc(EVO_NATIVE.version.version+(EVO_NATIVE.version.name?' "'+EVO_NATIVE.version.name+'"':'')):'1.3 "Genesis"'}</dd><dt>Build</dt><dd>26.12 (2026 Update)</dd><dt>Shell</dt><dd>evosh 0.9</dd></dl></div>`}
+    sec.querySelectorAll('[data-logo]').forEach(b=>b.onclick=()=>setPref('logo',b.dataset.logo));
+    sec.querySelectorAll('.seg[data-k]').forEach(g=>g.querySelectorAll('button').forEach(b=>b.onclick=()=>setSeg(g.dataset.k,b.dataset.v)))};
+  el.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{cur=b.dataset.t;draw()});
+  setWins.add(draw);w.onclose=()=>setWins.delete(draw);draw()}
+
+/* ===== Evo Browser: each tab keeps only what it needs; idle tabs sleep ===== */
+const BROWSERS=new Set();let TABID=0;
+const BI={back:'<path d="M15 5l-7 7 7 7"/>',fwd:'<path d="M9 5l7 7-7 7"/>',reload:'<path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/>',mem:'<rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/>',
+  page:'<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c-3 3-3 15 0 18M12 3c3 3 3 15 0 18"/>',zz:'<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/>'};
+const EVOPAGES=[['evo://newtab','New tab'],['evo://help','Evo OS help'],['evo://whatsnew','What\'s new'],['evo://gallery','Wallpaper gallery'],['evo://memory','Tab memory']];
+function normURL(v){v=v.trim();if(!v)return'evo://newtab';if(/^evo:\/\//i.test(v))return v.toLowerCase();if(/^https?:\/\//i.test(v))return v;
+  if(/^[\w-]+(\.[\w-]+)+(:\d+)?(\/\S*)?$/.test(v))return'https://'+v;return'evo://search?q='+encodeURIComponent(v)}
+function browser(el,w,startUrl){
+  const B={tabs:[],cur:null};BROWSERS.add(B);
+  el.innerHTML=`<div class="br"><div class="btabs"><div class="btl" role="tablist"></div><button class="bnew" aria-label="New tab" title="New tab">+</button></div>
+   <div class="bbar"><button data-b="back" aria-label="Back"><svg viewBox="0 0 24 24">${BI.back}</svg></button><button data-b="fwd" aria-label="Forward"><svg viewBox="0 0 24 24">${BI.fwd}</svg></button><button data-b="reload" aria-label="Reload"><svg viewBox="0 0 24 24">${BI.reload}</svg></button>
+   <form><input class="burl" aria-label="Address or search" placeholder="Search or type a web address" autocomplete="off" spellcheck="false"></form><button data-b="mem" aria-label="Tab memory" title="Tab memory"><svg viewBox="0 0 24 24">${BI.mem}</svg></button></div>
+   <div class="bview"></div></div>`;
+  const TL=el.querySelector('.btl'),V=el.querySelector('.bview'),U=el.querySelector('.burl');
+  const sleepAfter=()=>+S.bsleep*1000;
+  function newTab(url='evo://newtab',bg=false){const t={id:++TABID,url,title:'New tab',el:null,scroll:0,hist:[url],hi:0,last:Date.now()};B.tabs.push(t);if(bg){t.title=titleOf(url);drawTabs()}else show(t);return t}
+  function titleOf(u){const e=EVOPAGES.find(p=>p[0]===u);if(e)return e[1];if(u.startsWith('evo://search'))return'Search: '+decodeURIComponent(u.split('q=')[1]||'');try{return new URL(u).hostname}catch(e){return u}}
+  function wake(t){if(t.el)return;t.el=document.createElement('div');t.el.className='bpage bp';V.appendChild(t.el);render(t);t.el.scrollTop=t.scroll}
+  function sleep(t){if(!t.el||t===B.cur)return;t.scroll=t.el.scrollTop;t.el.remove();t.el=null;drawTabs()}
+  function show(t){if(B.cur&&B.cur.el){B.cur.scroll=B.cur.el.scrollTop;B.cur.el.hidden=true;B.cur.last=Date.now()}B.cur=t;t.last=Date.now();wake(t);t.el.hidden=false;U.value=t.url.startsWith('evo://newtab')?'':t.url;drawTabs();navBtns()}
+  function go(t,url,push=true){url=normURL(url);if(push){t.hist=t.hist.slice(0,t.hi+1);t.hist.push(url);t.hi=t.hist.length-1}t.url=url;t.scroll=0;if(t.el){render(t);t.el.scrollTop=0}if(t===B.cur){U.value=url.startsWith('evo://newtab')?'':url;navBtns()}drawTabs()}
+  function closeTab(t){const i=B.tabs.indexOf(t);t.el?.remove();B.tabs.splice(i,1);if(!B.tabs.length){close(w);return}if(B.cur===t){B.cur=null;show(B.tabs[Math.min(i,B.tabs.length-1)])}else drawTabs()}
+  function navBtns(){const t=B.cur;el.querySelector('[data-b=back]').disabled=!t||t.hi<=0;el.querySelector('[data-b=fwd]').disabled=!t||t.hi>=t.hist.length-1}
+  function drawTabs(){TL.innerHTML=B.tabs.map(t=>`<div class="bt ${t===B.cur?'on':''} ${t.el?'':'zz'}" role="tab" tabindex="0" aria-selected="${t===B.cur}" data-t="${t.id}" title="${esc(t.title)}${t.el?'':' (sleeping: using no memory)'}"><svg viewBox="0 0 24 24">${t.el?BI.page:BI.zz}</svg><span>${esc(t.title)}</span><button class="bx" aria-label="Close tab">×</button></div>`).join('');
+    TL.querySelectorAll('.bt').forEach(d=>{const t=B.tabs.find(x=>x.id==d.dataset.t);d.onclick=()=>show(t);d.onkeydown=e=>{if(e.key==='Enter')show(t)};d.onauxclick=e=>{if(e.button===1)closeTab(t)};d.querySelector('.bx').onclick=e=>{e.stopPropagation();closeTab(t)}});
+    if(B.cur){w.setTitle(B.cur.title+' — Evo Browser')}
+    V.querySelectorAll('[data-live=mem]').forEach(x=>x.innerHTML=memTable())}
+  function memTable(){return `<table class="mt"><tr><th>Tab</th><th>State</th><th>Elements in memory</th><th></th></tr>${B.tabs.map(t=>`<tr><td>${esc(t.title)}</td><td><span class="pill ${t.el?'aw':''}">${t.el?'Awake':'Sleeping'}</span></td><td>${t.el?t.el.getElementsByTagName('*').length:0}</td><td>${t===B.cur?'<small style="color:var(--mut)">Open now</small>':t.el?`<button class="bbtn" data-sleep="${t.id}">Sleep now</button>`:''}</td></tr>`).join('')}</table>`}
+  function render(t){const u=t.url,P=t.el;t.title=titleOf(u);let h;
+    if(u==='evo://newtab')h=`<div class="bhero"><img class="blogo" src="${BLOGO()}" alt=""><h1>Evo Browser</h1><form data-s><input aria-label="Search or type a web address" placeholder="Search or type a web address"></form></div>
+      <div class="tiles">${EVOPAGES.slice(1).map(p=>`<a class="tile" data-go="${p[0]}">${p[1]}<small>${p[0]}</small></a>`).join('')}</div>
+      <h2>Websites</h2><div class="tiles">${['wikipedia.org','github.com','youtube.com','developer.mozilla.org'].map(d=>`<a class="tile" data-go="https://${d}">${d}<small>Opens in your browser</small></a>`).join('')}</div>`;
+    else if(u==='evo://help')h=`<h1>Evo OS help</h1><p>Quick guide to everything on your Evo desktop.</p>
+      <h2>Windows</h2><p>Drag a title bar to move a window. Drag it to the left or right edge to fill half the screen, into a corner for a quarter, or to the top to maximise. Hover the maximise button for more layouts. Double-click a title bar to maximise.</p>
+      <h2>Taskbar</h2><p>Task view (next to Start) shows every open window. Click the clock for notifications and the calendar. The thin strip at the far right shows the desktop. Move the taskbar to the top in Settings › Taskbar &amp; Start.</p>
+      <h2>Evo Browser</h2><p>Tabs you haven't used for a while go to sleep and free their memory: their name turns grey with a moon. Click one to wake it right where you left off. Change the timer in <a data-go="evo://memory">Tab memory</a>.</p>
+      <h2>Terminal</h2><p>Open Evo Terminal and type <b>help</b> for commands such as ls, cat, open and neofetch.</p>`;
+    else if(u==='evo://whatsnew')h=`<h1>What's new</h1><h2>Evo OS 1.2</h2><p>Evo Browser with sleeping tabs. Wallpapers load at your screen's size. The live wallpaper pauses when a window covers it or the screen is locked. Closed apps give their memory back. Battery saver also pauses the live wallpaper and glass blur.</p><h2>Evo OS 1.1</h2><p>Snap layouts, Task view, a notification centre, taskbar at the top or small, Start sizes, light or dark mode and Show desktop.</p>`;
+    else if(u==='evo://gallery')h=`<h1>Wallpaper gallery</h1><p>Pictures load only as you scroll to them, so this page uses memory just for what you see.</p><div class="gal">${WALLS.filter(x=>!x.live).map(x=>`<figure><img loading="lazy" decoding="async" src="${x.img.replace(/([^/]+)$/,'s/$1')}" alt="${esc(x.n)} wallpaper"><figcaption>${esc(x.n)}<button data-wall="${WALLS.indexOf(x)}">Set</button></figcaption></figure>`).join('')}</div>`;
+    else if(u==='evo://memory')h=`<h1>Tab memory</h1><p>Tabs you haven't looked at for a while go to sleep: Evo Browser removes the page and keeps only its address and scroll position. Click a sleeping tab to wake it.</p>
+      <div data-live="mem">${'' }</div>
+      <h2>Sleep inactive tabs after</h2>${seg('bsleep',SLEEPOPT)}
+      <p style="margin-top:14px">Whole page: ${memInfo()}.</p>`;
+    else if(u.startsWith('evo://search')){const q=decodeURIComponent(u.split('q=')[1]||''),hit=EVOPAGES.filter(p=>p[1].toLowerCase().includes(q.toLowerCase()));
+      h=`<h1>Results for “${esc(q)}”</h1>${hit.length?`<h2>In Evo OS</h2><div class="tiles">${hit.map(p=>`<a class="tile" data-go="${p[0]}">${p[1]}<small>${p[0]}</small></a>`).join('')}</div>`:''}
+      <h2>On the web</h2><p><a href="https://duckduckgo.com/?q=${encodeURIComponent(q)}" target="_blank" rel="noopener">Search the web for “${esc(q)}” ↗</a> opens in your browser.</p>`}
+    else if(/^https?:/.test(u)){let host=u;try{host=new URL(u).hostname}catch(e){}
+      h=`<div class="ext"><svg viewBox="0 0 24 24" width="56" height="56" style="stroke:var(--ac);fill:none;stroke-width:1.5">${BI.page}</svg><b>${esc(host)}</b><p>Websites open in your own browser. Evo OS runs inside a shared page that isn't allowed to show other websites, so this tab just keeps the link and uses almost no memory.</p><a class="go" href="${esc(u)}" target="_blank" rel="noopener">Open ${esc(host)} ↗</a></div>`}
+    else h=`<h1>Page not found</h1><p>Evo Browser doesn't have a page called ${esc(u)}. Try <a data-go="evo://newtab">New tab</a>.</p>`;
+    P.innerHTML=h;
+    P.querySelector('[data-live=mem]')&&(P.querySelector('[data-live=mem]').innerHTML=memTable());
+    P.querySelector('form[data-s]')?.addEventListener('submit',e=>{e.preventDefault();go(t,e.target.querySelector('input').value)});
+    P.querySelectorAll('.seg').forEach(g=>g.querySelectorAll('button').forEach(b=>b.onclick=()=>{setSeg(g.dataset.k,b.dataset.v);g.querySelectorAll('button').forEach(x=>{x.classList.toggle('on',x===b);x.setAttribute('aria-pressed',x===b)})}))}
+  V.addEventListener('click',e=>{const a=e.target.closest('[data-go]');if(a){e.preventDefault();if(e.ctrlKey||e.metaKey)newTab(normURL(a.dataset.go),true);else go(B.cur,a.dataset.go);return}
+    const s=e.target.closest('[data-sleep]');if(s){sleep(B.tabs.find(t=>t.id==s.dataset.sleep));return}
+    const wl=e.target.closest('[data-wall]');if(wl){S.wall=+wl.dataset.wall;store.set('wall',S.wall);applyLook();refreshSettings();toast('Wallpaper changed',WALLS[S.wall].n)}});
+  V.addEventListener('auxclick',e=>{const a=e.target.closest('[data-go]');if(a&&e.button===1){e.preventDefault();newTab(normURL(a.dataset.go),true)}});
+  el.querySelector('form').onsubmit=e=>{e.preventDefault();go(B.cur,U.value);U.blur()};
+  U.onfocus=()=>U.select();
+  el.querySelector('.bnew').onclick=()=>{newTab();U.focus()};
+  el.querySelector('[data-b=back]').onclick=()=>{const t=B.cur;if(t.hi>0){t.hi--;go(t,t.hist[t.hi],false)}};
+  el.querySelector('[data-b=fwd]').onclick=()=>{const t=B.cur;if(t.hi<t.hist.length-1){t.hi++;go(t,t.hist[t.hi],false)}};
+  el.querySelector('[data-b=reload]').onclick=()=>{const t=B.cur;if(t.el){render(t)}};
+  el.querySelector('[data-b=mem]').onclick=()=>{const t=B.tabs.find(x=>x.url==='evo://memory');if(t)show(t);else newTab('evo://memory')};
+  const timer=setInterval(()=>{const n=Date.now(),lim=sleepAfter();if(!lim)return;B.tabs.forEach(t=>{if(t!==B.cur&&t.el&&n-t.last>lim)sleep(t)})},5000);
+  B.tabs.length||newTab(startUrl&&typeof startUrl==='string'?startUrl:'evo://newtab');
+  if(!startUrl){newTab('evo://whatsnew',true);newTab('evo://gallery',true)}
+  w.onclose=()=>{clearInterval(timer);B.tabs.forEach(t=>t.el?.remove());B.tabs=[];BROWSERS.delete(B)}}
+
+/* ===== Evo Music: original songs composed live with Web Audio, plus the user's own files ===== */
+const NOTE=m=>440*2**((m-69)/12);
+const SONGS=[
+ {id:'drive',n:'Synthwave Drive',a:'Evo Sounds',gen:'synth',bpm:100,bars:64,prog:[[57,60,64],[53,57,60],[55,60,64],[55,59,62]],c:['#ff00d4','#5b2bff']},
+ {id:'lofi',n:'Lo-fi Focus',a:'Evo Sounds',gen:'lofi',bpm:78,bars:48,prog:[[50,53,57,60],[53,55,59,62],[52,55,59,60],[52,57,60,64]],c:['#ff9a62','#7a4dff']},
+ {id:'genesis',n:'Genesis Rising',a:'Evo Sounds',gen:'ambient',bpm:72,bars:40,prog:[[50,57,62,64],[46,53,58,62],[43,50,55,59],[45,52,57,61]],c:['#00abff','#9a00ff']},
+ {id:'cosmic',n:'Cosmic Drift',a:'Evo Sounds',gen:'space',bpm:64,bars:36,prog:[[48,55,59,64],[45,52,55,59],[41,48,52,57],[43,50,55,59]],c:['#00ffd1','#1a2a9f']}];
+const MUSIC=(()=>{
+ let ctx=null,master,an,nb,sess=null,timer=0,cur=null,list=[...SONGS],playing=false,t0=0,step=0,nextT=0,pausePos=0,audio=null,url=null;
+ let shuffle=store.get('mshuf',false),repeat=store.get('mrep','all');const subs=new Set(),emit=()=>subs.forEach(f=>f());
+ const sdur=t=>60/t.bpm/4,dur=()=>!cur?0:cur.gen?cur.bars*16*sdur(cur):(audio&&isFinite(audio.duration)?audio.duration:0);
+ function init(){if(ctx)return;ctx=new(window.AudioContext||window.webkitAudioContext)();master=ctx.createGain();master.gain.value=store.get('vol',64)/100;
+  const comp=ctx.createDynamicsCompressor();an=ctx.createAnalyser();an.fftSize=256;an.smoothingTimeConstant=.82;master.connect(comp);comp.connect(an);an.connect(ctx.destination);
+  nb=ctx.createBuffer(1,ctx.sampleRate,ctx.sampleRate);const d=nb.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1}
+ function endSess(){if(!sess)return;const g=sess.g;try{g.gain.cancelScheduledValues(ctx.currentTime);g.gain.setTargetAtTime(0,ctx.currentTime,.03)}catch(e){}setTimeout(()=>g.disconnect(),400);sess=null}
+ function newSess(t){endSess();const g=ctx.createGain(),d=ctx.createDelay(1),fb=ctx.createGain(),wet=ctx.createGain();d.delayTime.value=Math.min(.95,sdur(t)*3);fb.gain.value=.32;wet.gain.value=.35;
+  d.connect(fb);fb.connect(d);d.connect(wet);wet.connect(g);g.connect(master);g.gain.setValueAtTime(0,ctx.currentTime);g.gain.linearRampToValueAtTime(1,ctx.currentTime+.08);sess={g,d}}
+ function env(g,t,a,pk,len,rel){g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(pk,t+a);g.gain.setValueAtTime(pk,t+Math.max(a,len-rel));g.gain.linearRampToValueAtTime(.0001,t+len)}
+ function tone(type,f,t,len,pk,o={}){const{a=.01,rel=.1,cut=0,det=0,dly=0}=o;const os=ctx.createOscillator(),g=ctx.createGain();os.type=type;os.frequency.value=f;os.detune.value=det;let n=os;
+  if(cut){const fl=ctx.createBiquadFilter();fl.type='lowpass';fl.frequency.value=cut;os.connect(fl);n=fl}n.connect(g);env(g,t,a,pk,len,rel);g.connect(sess.g);
+  if(dly){const s=ctx.createGain();s.gain.value=dly;g.connect(s);s.connect(sess.d)}os.start(t);os.stop(t+len+.05)}
+ function noise(t,len,pk,type,f){const b=ctx.createBufferSource(),fl=ctx.createBiquadFilter(),g=ctx.createGain();b.buffer=nb;fl.type=type;fl.frequency.value=f;b.connect(fl);fl.connect(g);g.connect(sess.g);
+  g.gain.setValueAtTime(pk,t);g.gain.exponentialRampToValueAtTime(.0001,t+len);b.start(t,Math.random()*.5);b.stop(t+len+.02)}
+ function kick(t,pk){const o=ctx.createOscillator(),g=ctx.createGain();o.frequency.setValueAtTime(140,t);o.frequency.exponentialRampToValueAtTime(42,t+.12);g.gain.setValueAtTime(pk,t);g.gain.exponentialRampToValueAtTime(.0001,t+.38);o.connect(g);g.connect(sess.g);o.start(t);o.stop(t+.4)}
+ function sched(s,t){const T=cur,sd=sdur(T),bar=Math.floor(s/16),pos=s%16,ch=T.prog[bar%T.prog.length],intro=bar<2,R=Math.random;
+  if(T.gen==='synth'){
+   if(pos===0)ch.forEach((m,i)=>{tone('sawtooth',NOTE(m),t,sd*16,.035,{a:.35,rel:.7,cut:1500,det:i%2?9:-9});tone('sawtooth',NOTE(m),t,sd*16,.03,{a:.35,rel:.7,cut:1500,det:i%2?-14:14})});
+   if(!intro){if(pos%2===0)tone('sawtooth',NOTE(ch[0]-24),t,sd*1.7,.14,{cut:520,rel:.05});if(pos%4===0)kick(t,.9);if(pos===4||pos===12)noise(t,.2,.32,'bandpass',1800);if(pos%2===0)noise(t,.05,.07,'highpass',7000)}
+   if(bar>=4&&bar<T.bars-2)tone('square',NOTE(ch[pos%ch.length]+12+(pos>=8?12:0)),t,sd*.9,.028,{cut:2600,dly:.5,rel:.05})}
+  else if(T.gen==='lofi'){if(pos%2)t+=sd*.3;
+   if(pos===0||(pos===10&&bar%2))ch.forEach(m=>tone('triangle',NOTE(m),t,sd*(pos?6:9),.055,{a:.03,rel:.5,cut:1700,dly:.25}));
+   if(pos===0||pos===7)tone('sine',NOTE(ch[0]-24),t,sd*5,.3,{rel:.25});
+   if(!intro){if(pos===0||pos===7&&bar%2===0||pos===10&&bar%2)kick(t,pos?.55:.75);if(pos===4||pos===12)noise(t,.22,.22,'bandpass',1500);if(pos%2===0)noise(t,.04,.05,'highpass',7500)}
+   if(bar%4>=2&&[0,3,6].includes(pos))tone('sine',NOTE(ch[(pos/3)%ch.length]+12),t,sd*3,.05,{dly:.4,a:.02});
+   if(R()<.3)noise(t+R()*sd,.012,.05,'highpass',3000)}
+  else if(T.gen==='ambient'){
+   if(pos===0){ch.forEach((m,i)=>tone(i%2?'triangle':'sawtooth',NOTE(m),t,sd*17,.03,{a:.9,rel:1.2,cut:900,det:i*4}));tone('sine',NOTE(ch[0]-24),t,sd*16,.2,{a:.4,rel:.8})}
+   if([0,3,6,10,13].includes(pos)&&bar>=1){const m=ch[[0,3,6,10,13].indexOf(pos)%ch.length]+24;tone('sine',NOTE(m),t,sd*6,.045,{dly:.6,rel:.5});tone('sine',NOTE(m)*2.01,t,sd*2,.012,{rel:.3})}
+   if(bar>=4&&bar<T.bars-2){if(pos===0||pos===8)kick(t,.5);if(bar>=8&&pos%4===2)noise(t,.05,.035,'highpass',8000)}}
+  else{if(pos===0){ch.forEach(m=>tone('triangle',NOTE(m),t,sd*17,.04,{a:1.2,rel:1.4,cut:1200}));tone('sine',NOTE(ch[0]-24),t,sd*16,.15,{a:.8,rel:1})}
+   if(R()<.17){const m=ch[Math.floor(R()*ch.length)]+24+(R()<.4?12:0);tone('sine',NOTE(m),t,sd*4,.035,{dly:.7,rel:.6})}
+   if(pos===8&&bar%2)noise(t,1.2,.03,'lowpass',900)}}
+ function tick(){const sd=sdur(cur),total=cur.bars*16;while(nextT<ctx.currentTime+.15){if(step>=total){stopGen();setTimeout(ended,Math.max(0,(nextT-ctx.currentTime)*1000));return}
+   if(step===total-16&&sess)sess.g.gain.setTargetAtTime(0,nextT,sd*16/4);sched(step,nextT);step++;nextT+=sd}}
+ function stopGen(){clearInterval(timer);timer=0;endSess()}
+ function stopAll(){stopGen();if(audio)audio.pause()}
+ function setURL(t){if(url){URL.revokeObjectURL(url);url=null}if(t&&t.blob)url=URL.createObjectURL(t.blob);return url}
+ function play(t,off=0){init();ctx.resume().catch(()=>{});stopAll();cur=t;playing=true;
+  if(t.gen){newSess(t);const sd=sdur(t);step=Math.max(0,Math.floor(off/sd));nextT=ctx.currentTime+.06;t0=nextT-step*sd;timer=setInterval(tick,25)}
+  else{if(!audio){audio=new Audio();ctx.createMediaElementSource(audio).connect(master);audio.onended=ended;audio.onloadedmetadata=emit;audio.onerror=()=>{if(cur&&!cur.gen){playing=false;toast('Can\'t play this file',cur.n+' isn\'t a format your browser can play.');emit()}}}
+   if(audio.dataset.id!==t.id){audio.src=setURL(t);audio.dataset.id=t.id}audio.currentTime=off;audio.play().catch(()=>{playing=false;emit()})}
+  meta();emit()}
+ function pos(){if(!cur)return 0;if(cur.gen)return playing&&ctx?Math.min(dur(),Math.max(0,ctx.currentTime-t0)):pausePos;return audio?audio.currentTime:0}
+ function pause(){if(!cur||!playing)return;pausePos=pos();playing=false;if(cur.gen)stopGen();else audio.pause();meta();emit()}
+ function resume(){if(!cur)return play(list[0]);if(cur.gen)play(cur,pausePos);else{init();ctx.resume();playing=true;audio.play().catch(()=>{playing=false;emit()});meta();emit()}}
+ const idx=()=>list.findIndex(t=>t.id===cur?.id);
+ function ended(){if(repeat==='one')return play(cur,0);const i=idx();if(!shuffle&&i===list.length-1&&repeat==='off'){playing=false;pausePos=0;emit();return}next()}
+ function next(){if(!list.length)return;const i=idx();let j=shuffle&&list.length>1?(i+1+Math.floor(Math.random()*(list.length-1)))%list.length:(i+1)%list.length;play(list[j])}
+ function prev(){if(!list.length)return;if(pos()>3)return play(cur,0);const i=idx();play(list[(i-1+list.length)%list.length])}
+ function meta(){try{const ms=navigator.mediaSession;if(!ms)return;ms.metadata=cur?new MediaMetadata({title:cur.n,artist:cur.a,album:'Evo OS'}):null;ms.playbackState=playing?'playing':'paused';
+   ms.setActionHandler('play',resume);ms.setActionHandler('pause',pause);ms.setActionHandler('nexttrack',next);ms.setActionHandler('previoustrack',prev)}catch(e){}}
+ return{sub:f=>{subs.add(f);return()=>subs.delete(f)},list:()=>list,setList:l=>{list=l;emit()},state:()=>({cur,playing,pos:pos(),dur:dur(),shuffle,repeat}),an:()=>playing?an:null,
+  play,pause,resume,next,prev,toggle:()=>playing?pause():resume(),playId:id=>{const t=list.find(x=>x.id===id);if(t)play(t)},
+  seek:s=>{if(!cur)return;if(cur.gen){if(playing)play(cur,s);else{pausePos=s;emit()}}else if(audio){audio.currentTime=s;emit()}},
+  setVol:v=>{store.set('vol',v);if(master)master.gain.setTargetAtTime(v/100,ctx.currentTime,.03);$('#vol').value=v;emit()},
+  setShuffle:v=>{shuffle=v;store.set('mshuf',v);emit()},setRepeat:v=>{repeat=v;store.set('mrep',v);emit()},
+  close:()=>{stopAll();setURL(null);if(audio){audio.removeAttribute('src');audio.load();audio=null}if(ctx){ctx.close().catch(()=>{});ctx=null}cur=null;playing=false;pausePos=0;meta();emit()}}})();
+const coverBg=t=>`linear-gradient(135deg,${(t&&t.c||['#9a00ff','#00abff'])[0]},${(t&&t.c||['#9a00ff','#00abff'])[1]})`;
+const MI={play:'<path d="M8 5v14l11-7z"/>',pause:'<path d="M6 5h4v14H6zM14 5h4v14h-4z"/>'};
+MUSIC.sub(()=>{const{cur,playing}=MUSIC.state(),q=$('#qmedia');q.hidden=!cur;if(!cur)return;$('#qmt').textContent=cur.n;$('#qma').textContent=cur.a;q.querySelector('.qmc').style.background=coverBg(cur);
+  q.querySelector('[data-m=toggle] svg').innerHTML=playing?MI.pause:MI.play});
+$('#qmedia').querySelectorAll('[data-m]').forEach(b=>b.onclick=()=>MUSIC[b.dataset.m]());
+/* music idb: the user's own songs stay in this browser */
+const mdb=()=>new Promise((res,rej)=>{try{const r=indexedDB.open('evo-music',1);r.onupgradeneeded=()=>r.result.createObjectStore('t',{keyPath:'id'});r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)}catch(e){rej(e)}});
+const mdo=(mode,fn)=>mdb().then(db=>new Promise((res,rej)=>{const tx=db.transaction('t',mode),r=fn(tx.objectStore('t'));tx.oncomplete=()=>{res(r&&r.result);db.close()};tx.onerror=()=>rej(tx.error)}));
+const fmt=s=>{s=Math.max(0,Math.floor(s||0));return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')};
+function music(el,w,arg){
+  let mine=[];
+  el.innerHTML=`<div class="muw"><div class="mu"><aside class="mul"><div class="mulh"><b>Library</b><label class="addm">+ Add music<input type="file" accept="audio/*" multiple aria-label="Add music files"></label></div><div class="mull"></div></aside>
+   <section class="mun"><div class="art"><canvas></canvas><img class="blogo" src="${BLOGO()}" alt="" style="background:transparent"><div><h3></h3><p></p></div></div>
+    <div class="seek"><span data-p>0:00</span><input type="range" min="0" max="100" step="0.1" value="0" aria-label="Seek"><span data-d>0:00</span></div>
+    <div class="mctl"><button data-c="shuf" aria-label="Shuffle" title="Shuffle"><svg viewBox="0 0 24 24"><path d="M17 3l4 4-4 4V8h-2.6l-7 9H4v-2h2.4l7-9H17zM4 7h3.4l2 2.6-1.3 1.6L6.4 9H4zm13 9v-3l4 4-4 4v-3h-3.4l-2-2.6 1.3-1.6 1.7 2.2z"/></svg></button>
+     <button data-c="prev" aria-label="Previous"><svg viewBox="0 0 24 24"><path d="M18 6v12l-8.5-6zM6 6h2v12H6z"/></svg></button><button class="pp" data-c="toggle" aria-label="Play"><svg viewBox="0 0 24 24">${MI.play}</svg></button>
+     <button data-c="next" aria-label="Next"><svg viewBox="0 0 24 24"><path d="M6 6v12l8.5-6zM16 6h2v12h-2z"/></svg></button><button data-c="rep" aria-label="Repeat" title="Repeat"><svg viewBox="0 0 24 24"><path d="M7 7h10v3l4-4-4-4v3H5v6h2zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2z"/></svg><em></em></button></div>
+    <div class="mvol"><svg viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4zM16 9a4 4 0 0 1 0 6"/></svg><input type="range" min="0" max="100" aria-label="Music volume"></div></section></div></div>`;
+  const L=el.querySelector('.mull'),A=el.querySelector('.art'),cv=A.querySelector('canvas'),g=cv.getContext('2d'),SK=el.querySelector('.seek input'),V=el.querySelector('.mvol input'),W=el.querySelector('.muw');let dragging=false,raf=0;
+  const all=()=>[...SONGS,...mine];
+  function drawList(){const{cur,playing}=MUSIC.state();const row=t=>`<div class="trk ${cur&&cur.id===t.id?'on':''}" role="button" tabindex="0" data-id="${esc(t.id)}"><i style="background:${coverBg(t)}"></i><span><b>${esc(t.n)}</b><small>${cur&&cur.id===t.id&&playing?'Playing · ':''}${esc(t.a)}${t.gen?' · '+fmt(t.bars*16*60/t.bpm/4):''}</small></span>${t.gen?'':`<button class="del" data-del="${esc(t.id)}" aria-label="Remove ${esc(t.n)}">×</button>`}</div>`;
+    L.innerHTML=`<h5>Evo Sounds</h5>${SONGS.map(row).join('')}<h5>Your music</h5>${mine.length?mine.map(row).join(''):'<p>Add songs from your computer, or drop them here. They stay in this browser.</p>'}`;
+    L.querySelectorAll('.trk').forEach(r=>{const go=()=>MUSIC.playId(r.dataset.id);r.onclick=e=>{if(!e.target.closest('.del'))go()};r.onkeydown=e=>{if(e.key==='Enter')go()}});
+    L.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>{const id=b.dataset.del;if(MUSIC.state().cur?.id===id)MUSIC.close();mine=mine.filter(t=>t.id!==id);MUSIC.setList(all());mdo('readwrite',s=>s.delete(id)).catch(()=>{});drawList()})}
+  function ui(){const{cur,playing,pos,dur,shuffle,repeat}=MUSIC.state();A.style.background=coverBg(cur);A.querySelector('h3').textContent=cur?cur.n:'Evo Music';A.querySelector('p').textContent=cur?cur.a:'Pick a song to start';
+    el.querySelector('[data-c=toggle] svg').innerHTML=playing?MI.pause:MI.play;el.querySelector('[data-c=toggle]').setAttribute('aria-label',playing?'Pause':'Play');
+    el.querySelector('[data-c=shuf]').classList.toggle('on',shuffle);const rb=el.querySelector('[data-c=rep]');rb.classList.toggle('on',repeat!=='off');rb.querySelector('em').textContent=repeat==='one'?'1':'';rb.title='Repeat: '+repeat;
+    if(!dragging){SK.max=dur||100;SK.value=pos;el.querySelector('[data-p]').textContent=fmt(pos)}el.querySelector('[data-d]').textContent=fmt(dur);V.value=store.get('vol',64);
+    w.setTitle(cur?cur.n+' — Evo Music':'Evo Music')}
+  function viz(){raf=0;const r=A.getBoundingClientRect();if(!r.width||w.el.classList.contains('min')){return}
+    const d=Math.min(devicePixelRatio||1,1.5);if(cv.width!==Math.round(r.width*d)){cv.width=Math.round(r.width*d);cv.height=Math.round(r.height*d)}
+    const an=MUSIC.an(),n=48,data=new Uint8Array(128);if(an)an.getByteFrequencyData(data);g.clearRect(0,0,cv.width,cv.height);const bw=cv.width/n;
+    for(let i=0;i<n;i++){const v=an?data[Math.floor(i*1.6)]/255:.04;const h=Math.max(3*d,v*cv.height*.62);g.fillStyle=`rgba(255,255,255,${.18+v*.45})`;g.fillRect(i*bw+bw*.18,cv.height-h,bw*.64,h)}
+    if(an){ui();raf=requestAnimationFrame(viz)}}
+  const kick=()=>{ui();drawList();if(!raf)raf=requestAnimationFrame(viz)};
+  const un=MUSIC.sub(kick);
+  el.querySelectorAll('[data-c]').forEach(b=>b.onclick=()=>{const c=b.dataset.c,st=MUSIC.state();if(c==='shuf')MUSIC.setShuffle(!st.shuffle);else if(c==='rep')MUSIC.setRepeat({all:'one',one:'off',off:'all'}[st.repeat]);else MUSIC[c]()});
+  SK.oninput=()=>{dragging=true;el.querySelector('[data-p]').textContent=fmt(+SK.value)};SK.onchange=()=>{dragging=false;MUSIC.seek(+SK.value)};
+  V.oninput=()=>MUSIC.setVol(+V.value);
+  async function addFiles(files){const add=[...files].filter(f=>/^audio\//.test(f.type)||/\.(mp3|m4a|aac|ogg|oga|opus|wav|flac|webm)$/i.test(f.name)).map((f,i)=>({id:'u'+Date.now()+'-'+i,n:f.name.replace(/\.[^.]+$/,''),a:'Your music',blob:f}));
+    if(!add.length)return toast('No music added','Choose audio files such as MP3, M4A, OGG or WAV.');
+    mine.push(...add);MUSIC.setList(all());drawList();for(const t of add)await mdo('readwrite',s=>s.put(t)).catch(()=>{});
+    toast('Music added',add.length+' song'+(add.length>1?'s':'')+' added to your library.');if(!MUSIC.state().playing)MUSIC.play(add[0])}
+  el.querySelector('.addm input').onchange=e=>{addFiles(e.target.files);e.target.value=''};
+  W.addEventListener('dragover',e=>{e.preventDefault();W.classList.add('drop')});W.addEventListener('dragleave',e=>{if(!W.contains(e.relatedTarget))W.classList.remove('drop')});
+  W.addEventListener('drop',e=>{e.preventDefault();W.classList.remove('drop');addFiles(e.dataTransfer.files)});
+  w.el.addEventListener('keydown',e=>{if(e.key===' '&&!/INPUT|BUTTON/.test(e.target.tagName)){e.preventDefault();MUSIC.toggle()}});
+  w.onclose=()=>{un();cancelAnimationFrame(raf);MUSIC.close();MUSIC.setList([...SONGS])};
+  drawList();ui();viz();
+  mdo('readonly',s=>s.getAll()).then(r=>{mine=(r||[]).sort((a,b)=>a.id<b.id?-1:1);MUSIC.setList(all());drawList()}).catch(()=>{});
+  if(typeof arg==='string')MUSIC.playId(arg)}
+
+/* ===== Hardware detection: only what the browser reports; nothing leaves this page ===== */
+const HW=(()=>{let cache=null,p=null;
+ const gpuVendor=n=>/nvidia|geforce|quadro|rtx|gtx/i.test(n)?'NVIDIA':/\bamd\b|radeon|\bati\b/i.test(n)?'AMD':/intel/i.test(n)?'Intel':/apple|\bm[1-9]\b/i.test(n)?'Apple':/adreno|qualcomm/i.test(n)?'Qualcomm':/mali|\barm\b/i.test(n)?'ARM':'';
+ function gpu(){const r={name:'Unknown graphics',api:'',accel:false,webgpu:!!navigator.gpu};try{const c=document.createElement('canvas'),g=c.getContext('webgl2')||c.getContext('webgl');if(g){r.accel=true;r.webgl2=!!c.getContext&&g instanceof (window.WebGL2RenderingContext||Object);
+   const e=g.getExtension('WEBGL_debug_renderer_info');let raw=e?g.getParameter(e.UNMASKED_RENDERER_WEBGL):g.getParameter(g.RENDERER);r.raw=raw;
+   const m=raw.match(/ANGLE \(([^,]+),\s*(.+?)\s*(?:\(0x[0-9a-f]+\))?\s*(Direct3D\s?\d+|OpenGL[^,]*|Metal|Vulkan[^,]*)/i);
+   if(m){r.name=m[2].trim();r.api=m[3].replace(/vs_.*$/,'').trim()}else r.name=raw.replace(/^ANGLE \(|\)$/g,'').replace(/, or similar$/,'').trim();
+   g.getExtension('WEBGL_lose_context')?.loseContext()}}catch(e){}r.vendor=gpuVendor(r.name+' '+(r.raw||''));return r}
+ function refresh(){return new Promise(res=>{const t=[];let last=performance.now(),n=0;const f=now=>{t.push(now-last);last=now;if(++n<40)requestAnimationFrame(f);else{t.sort((a,b)=>a-b);const hz=1000/t[20];res([30,48,50,60,72,75,90,100,120,144,165,170,175,180,200,240,280,360].reduce((a,b)=>Math.abs(b-hz)<Math.abs(a-hz)?b:a))}};requestAnimationFrame(f);setTimeout(()=>res(0),2500)})}
+ async function scan(force){if(cache&&!force)return cache;if(p)return p;p=(async()=>{
+  const ua=navigator.userAgent,h={when:new Date()};let hi={};try{hi=navigator.userAgentData?await navigator.userAgentData.getHighEntropyValues(['platform','platformVersion','architecture','bitness','model','fullVersionList']):{}}catch(e){}
+  const plat=hi.platform||(/Windows/.test(ua)?'Windows':/Mac OS X/.test(ua)?(/iPhone|iPad/.test(ua)?'iOS':'macOS'):/Android/.test(ua)?'Android':/CrOS/.test(ua)?'ChromeOS':/Linux/.test(ua)?'Linux':'Unknown');
+  let osn=plat;if(plat==='Windows')osn=hi.platformVersion?(parseInt(hi.platformVersion)>=13?'Windows 11':'Windows 10'):'Windows 10 or 11';else if(plat==='macOS')osn='macOS';
+  h.os={name:osn,plat,arch:hi.architecture?(hi.architecture==='x86'?(hi.bitness==='64'?'x64 (64-bit)':'x86 (32-bit)'):hi.architecture==='arm'?'ARM'+(hi.bitness==='64'?'64':''):hi.architecture):'',model:hi.model||''};
+  const fv=(hi.fullVersionList||[]).filter(b=>!/Not.?A.?Brand/i.test(b.brand));const br=fv.find(b=>b.brand!=='Chromium')||fv[0];
+  h.browser=br?`${br.brand} ${br.version.split('.')[0]}`:(ua.match(/Firefox\/(\d+)/)?'Firefox '+RegExp.$1:ua.match(/Edg\/(\d+)/)?'Microsoft Edge '+RegExp.$1:ua.match(/Chrome\/(\d+)/)?'Chrome '+RegExp.$1:ua.match(/Version\/(\d+).*Safari/)?'Safari '+RegExp.$1:'Your browser');
+  h.gpu=gpu();h.cpu={threads:navigator.hardwareConcurrency||0};h.mem=navigator.deviceMemory||0;
+  h.screen={w:Math.round(screen.width*devicePixelRatio),h:Math.round(screen.height*devicePixelRatio),scale:Math.round(devicePixelRatio*100),depth:screen.colorDepth,hdr:matchMedia('(dynamic-range: high)').matches,hz:await refresh()};
+  try{const A=window.AudioContext||window.webkitAudioContext;if(A){const c=new A();h.audio={rate:c.sampleRate,ch:c.destination.maxChannelCount};c.close()}}catch(e){}
+  h.input={touch:navigator.maxTouchPoints||0,mouse:matchMedia('(any-pointer:fine)').matches,pen:false};
+  try{h.pads=[...(navigator.getGamepads?navigator.getGamepads():[])].filter(Boolean).map(g=>g.id.replace(/\(.*?\)/g,'').trim())}catch(e){h.pads=null}
+  const cn=navigator.connection;h.net={online:navigator.onLine,type:cn?.effectiveType||'',down:cn?.downlink||0};
+  try{if(navigator.getBattery){const b=await navigator.getBattery();h.batt={level:Math.round(b.level*100),charging:b.charging,desktop:b.charging&&b.level===1}}}catch(e){}
+  try{const e=await navigator.storage.estimate();h.storage=e.quota}catch(e){}
+  cache=h;p=null;return h})();return p}
+ addEventListener('gamepadconnected',e=>{if(cache){cache.pads=[...(cache.pads||[]),e.gamepad.id.replace(/\(.*?\)/g,'').trim()]}toast('Controller connected',e.gamepad.id.replace(/\(.*?\)/g,'').trim());refreshDevices()});
+ return{scan,last:()=>cache}})();
+const DRV={NVIDIA:['https://www.nvidia.com/en-us/drivers/','NVIDIA drivers'],AMD:['https://www.amd.com/en/support/download/drivers.html','AMD drivers'],Intel:['https://www.intel.com/content/www/us/en/support/detect.html','Intel Driver & Support Assistant'],Qualcomm:['https://www.qualcomm.com/support','Qualcomm support']};
+function hwText(h,short){return `${h.os.name}${h.os.arch?' '+h.os.arch:''}, ${h.gpu.name}${h.cpu.threads?', '+h.cpu.threads+'-thread processor':''}${h.mem?', '+(h.mem===8?'8 GB or more':h.mem+' GB')+' memory':''}${short?'':`, ${h.screen.w}×${h.screen.h} screen at ${h.screen.hz||'?'} Hz, browser ${h.browser}`}.`}
+function osSteps(h){const p=h.os.plat;if(p==='Windows')return['Open Start, then Settings.','Go to Windows Update, then Advanced options.','Choose Optional updates, open Driver updates, tick what you need and select Download &amp; install.','Then select Check for updates on the Windows Update page.'];
+  if(p==='macOS')return['Open the Apple menu, then System Settings.','Go to General, then Software Update. macOS updates include your Mac\'s drivers.'];
+  if(p==='Linux')return['Open your distribution\'s driver tool, for example Software &amp; Updates, then Additional Drivers on Ubuntu.','Pick the recommended driver and apply the changes.'];
+  if(p==='ChromeOS')return['Open Settings, then About ChromeOS, then Check for updates. ChromeOS updates its own drivers.'];return['Use your device\'s system update to get the latest drivers.']}
+function hwDriverText(h){const d=DRV[h.gpu.vendor];return (d?`Get the latest ${h.gpu.vendor} graphics driver at ${d[0]}. `:'')+`For everything else: ${osSteps(h).join(' ').replace(/&amp;/g,'&')}`}
+const DEVWINS=new Set();function refreshDevices(){DEVWINS.forEach(f=>f())}
+const DI={gpu:'<rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="9" cy="12" r="3"/><path d="M15 10h4M15 14h4M5 18v3M10 18v3"/>',cpu:'<rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/>',mem:'<rect x="2" y="7" width="20" height="10" rx="1.5"/><path d="M6 17v3M10 17v3M14 17v3M18 17v3M6 10v4M10 10v4M14 10v4M18 10v4"/>',
+ disp:'<rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/>',audio:'<path d="M4 9h4l5-4v14l-5-4H4zM16 9a4 4 0 0 1 0 6M19 6a8 8 0 0 1 0 12"/>',input:'<rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h0M10 10h0M14 10h0M18 10h0M7 14h10"/>',
+ pad:'<path d="M6 8h12a4 4 0 0 1 4 4.5l-.7 4a2.5 2.5 0 0 1-4.3 1.2L15 15H9l-2 2.7a2.5 2.5 0 0 1-4.3-1.2l-.7-4A4 4 0 0 1 6 8z"/><path d="M7 11v3M5.5 12.5h3M16 12h0M18 13h0"/>',net:'<path d="M2 9a15 15 0 0 1 20 0M5.5 12.5a10 10 0 0 1 13 0M9 16a5 5 0 0 1 6 0"/><circle cx="12" cy="19" r="1"/>',
+ batt:'<rect x="2" y="7" width="18" height="10" rx="2"/><path d="M22 11v2M6 10v4M10 10v4"/>',disk:'<ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>',os:'<rect x="3" y="3" width="8" height="8" rx="1"/><rect x="13" y="3" width="8" height="8" rx="1"/><rect x="3" y="13" width="8" height="8" rx="1"/><rect x="13" y="13" width="8" height="8" rx="1"/>'};
+function devices(el,w){
+  const card=(ic,k,name,det,ok,st)=>`<div class="dvc"><svg viewBox="0 0 24 24">${DI[ic]}</svg><div><small>${k}</small><b>${esc(name)}</b>${det?`<span>${esc(det)}</span>`:''}<i class="st ${ok?'ok':'na'}">${esc(st||(ok?'Working':'Not reported by this browser'))}</i></div></div>`;
+  async function draw(force){el.innerHTML=`<div class="dv"><div class="dvscan"><span class="spin"></span>Scanning your hardware…</div></div>`;
+    const h=await HW.scan(force);if(!el.isConnected)return;const d=DRV[h.gpu.vendor],gb=x=>x>=1e9?(x/1e9).toFixed(0)+' GB':Math.round(x/1e6)+' MB';
+    el.innerHTML=`<div class="dv"><div class="dvh">${ICON.devices}<div class="sp"><h2>Devices &amp; drivers</h2><p>${esc(h.os.name)}${h.os.arch?' · '+esc(h.os.arch):''} · ${esc(h.browser)} · scanned ${h.when.toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})}</p></div>
+      <div class="dvb"><button class="bbtn" data-scan>Scan again</button><button class="bbtn" data-copy>Copy report</button></div></div>
+     <div class="drv"><h4>Get the right drivers for this PC</h4><p>Evo OS runs inside your web browser, so ${esc(h.os.name)} installs your computer's real drivers. Here's exactly where to get them for the hardware found below.</p>
+      ${d?`<a class="go" href="${d[0]}" target="_blank" rel="noopener">Get the ${esc(h.gpu.name)} driver ↗</a>`:''}
+      <ol>${osSteps(h).map(x=>`<li>${x}</li>`).join('')}</ol><p style="margin:0;font-size:13px">Links open on the manufacturer's official site in your browser.</p></div>
+     <div class="dvg">
+      ${card('gpu','Graphics card',h.gpu.name,[h.gpu.vendor,h.gpu.api&&'driver: '+h.gpu.api,h.gpu.webgpu&&'WebGPU ready'].filter(Boolean).join(' · '),h.gpu.accel,h.gpu.accel?'Working · hardware acceleration on':'Acceleration off')}
+      ${card('cpu','Processor',h.cpu.threads?h.cpu.threads+' threads':'Processor',h.os.arch,!!h.cpu.threads)}
+      ${card('mem','Memory',h.mem?(h.mem===8?'8 GB or more':h.mem+' GB'):'Memory',h.mem===8?'Some browsers report at most 8 GB':'',!!h.mem)}
+      ${card('disp','Display',`${h.screen.w} × ${h.screen.h}`,[h.screen.hz&&h.screen.hz+' Hz',h.screen.scale+'% scale',h.screen.depth+'-bit colour',h.screen.hdr&&'HDR'].filter(Boolean).join(' · '),true)}
+      ${card('audio','Audio output',h.audio?'Speakers or headphones':'Audio',h.audio?`${h.audio.ch>2?h.audio.ch+' channels':'Stereo'} · ${h.audio.rate/1000} kHz`:'',!!h.audio)}
+      ${card('input','Keyboard and pointer',[h.input.mouse&&'Mouse or touchpad',h.input.touch&&'Touch screen'].filter(Boolean).join(' and ')||'Keyboard','Keyboard detected when you type',true)}
+      ${card('pad','Game controllers',h.pads&&h.pads.length?h.pads.join(', '):'None connected',h.pads&&h.pads.length?'':'Plug one in and press a button to detect it',!!(h.pads&&h.pads.length),h.pads&&h.pads.length?'Working':h.pads?'Waiting for a controller':'Not reported by this browser')}
+      ${card('net','Network',h.net.online?'Connected':'Offline',[h.net.type&&h.net.type.toUpperCase()+'-class speed',h.net.down&&'about '+h.net.down+' Mbps'].filter(Boolean).join(' · '),h.net.online,h.net.online?'Working':'Offline')}
+      ${card('batt','Battery',h.batt?(h.batt.desktop?'Plugged in':h.batt.level+'%'):'Battery',h.batt?(h.batt.charging?'Charging':'On battery'):'',!!h.batt)}
+      ${card('disk','Storage for Evo OS',h.storage?gb(h.storage)+' available to this browser':'Storage','',!!h.storage)}
+      ${card('os','Operating system',h.os.name,[h.os.arch,h.os.model].filter(Boolean).join(' · '),true,'Detected')}
+     </div><p style="color:var(--mut);font-size:12.5px;margin:14px 0 0">Evo OS only sees what your browser reports, and this information stays on this page.</p></div>`;
+    el.querySelector('[data-scan]').onclick=()=>draw(true);
+    el.querySelector('[data-copy]').onclick=async()=>{const t=`Evo OS device report (${h.when.toLocaleString()})\n${hwText(h)}\nGraphics: ${h.gpu.name}${h.gpu.api?' ('+h.gpu.api+')':''}\nDisplay: ${h.screen.w}x${h.screen.h} ${h.screen.hz} Hz, ${h.screen.scale}%\nDrivers: ${hwDriverText(h)}`;
+      try{await navigator.clipboard.writeText(t);toast('Report copied','Paste it anywhere you need your device details.')}catch(e){toast('Couldn\'t copy','Your browser blocked copying here.')}}}
+  const f=()=>draw(false);DEVWINS.add(f);w.onclose=()=>DEVWINS.delete(f);draw(false)}
+
+/* ===== Evo AI: answers with Claude, acts on the desktop, learns in this browser ===== */
+let EVOMEM=store.get('evomem',[]),EVOUSE=store.get('evouse',{apps:{},hours:{}});const EVOWINS=new Set();
+const evoLearn=()=>S.evo==='1'&&S.evolearn==='1';
+function evoTrack(app){if(!evoLearn()||app==='evo')return;EVOUSE.apps[app]=(EVOUSE.apps[app]||0)+1;const h=new Date().getHours();EVOUSE.hours[h]=(EVOUSE.hours[h]||0)+1;store.set('evouse',EVOUSE)}
+function topApps(n=3){return Object.entries(EVOUSE.apps).filter(x=>x[1]>=3&&APPS[x[0]]).sort((a,b)=>b[1]-a[1]).slice(0,n).map(x=>APPS[x[0]].t)}
+function peakTime(){const e=Object.entries(EVOUSE.hours).sort((a,b)=>b[1]-a[1])[0];if(!e)return'';const h=+e[0];return h<12?'mornings':h<17?'afternoons':h<21?'evenings':'late at night'}
+function remember(f){f=String(f||'').trim().slice(0,200);if(!f||!evoLearn())return false;if(!EVOMEM.some(m=>m.t.toLowerCase()===f.toLowerCase())){EVOMEM.push({t:f,d:Date.now()});if(EVOMEM.length>50)EVOMEM.shift();store.set('evomem',EVOMEM);refreshSettings()}return true}
+function forget(q){q=String(q||'').toLowerCase();const n=EVOMEM.length;EVOMEM=EVOMEM.filter(m=>!m.t.toLowerCase().includes(q));store.set('evomem',EVOMEM);refreshSettings();return n-EVOMEM.length}
+const userName=()=>{const m=EVOMEM.map(x=>x.t.match(/name is ([^.,;]+)/i)).find(Boolean);return m?m[1].trim():''};
+let aiP=null;function getAI(){if(!aiP)aiP=Promise.resolve(window.claude&&typeof window.claude.use==='function'?window.claude.use('sample'):null).catch(()=>null);return aiP}
+function setWall(name){const n=String(name||'').toLowerCase();let i=WALLS.findIndex(x=>x.n.toLowerCase()===n);if(i<0)i=WALLS.findIndex(x=>x.n.toLowerCase().includes(n));if(i<0)i=n.includes('next')?(S.wall+1)%WALLS.length:-1;
+  if(i<0)throw new Error('No wallpaper called '+name);S.wall=i;store.set('wall',i);applyLook();refreshSettings();return WALLS[i].n}
+function evoSetting(k,v){v=String(v||'').toLowerCase();const M={theme:['theme',['light','dark','auto']],taskbar_position:['tbpos',['bottom','top']],taskbar_size:['tbsize',['normal','small']],start_size:['ssize',['small','auto','large']],window_corners:['wround',['square','normal','round']],transparent_windows:['wglass',['1','0']],accent_title_bars:['wtitle',['1','0']],window_animations:['anim',['1','0']],remember_window_positions:['wmem',['1','0']],desktop_icons:['icons',['s','m','l','hide']],text_size:['tsize',['s','m','l']],logo_design:['logo',['1','2','3','0']],lock_screen:['lockst',['fantasy','emblem']]},Q={battery_saver:3,focus:4,night_light:5};
+  if(M[k]&&M[k][1].includes('1'))v=v==='on'||v==='true'||v==='1'?'1':v==='off'||v==='false'||v==='0'?'0':v;
+  if(M[k]){if(!M[k][1].includes(v))throw new Error(k+' must be one of '+M[k][1].join(', '));setPref(M[k][0],v);return`${k} set to ${v}`}
+  if(k==='accent'){if(!/^#[0-9a-f]{6}$/.test(v))throw new Error('accent must be a hex colour like #00abff');S.acc=v;store.set('acc',v);applyLook();refreshSettings();return'accent colour changed'}
+  if(k in Q){tog[Q[k]]=v==='on'||v==='true'?1:0;store.set('tog',tog);renderTog();applyQuick();refreshSettings();return`${k} turned ${tog[Q[k]]?'on':'off'}`}
+  throw new Error('Unknown setting '+k)}
+function evoMusic(action,track){action=String(action||'play').toLowerCase();
+  if(action==='pause'||action==='stop'){MUSIC.pause();return'Music paused'}if(action==='next'){MUSIC.next();return'Next song'}if(action==='previous'||action==='prev'){MUSIC.prev();return'Previous song'}
+  const q=String(track||'').toLowerCase(),t=q?MUSIC.list().find(x=>x.n.toLowerCase().includes(q)):null;if(q&&!t)throw new Error('No song called '+track);
+  const st=MUSIC.state();if(t)open('music',t.id);else if(st.cur){open('music');if(!st.playing)MUSIC.resume()}else open('music',MUSIC.list()[0].id);return'Playing '+(MUSIC.state().cur||MUSIC.list()[0]).n}
+function evoNote(title,text){const name=(String(title||'Evo note').replace(/[\\/:*?"<>|]/g,'').trim().slice(0,40)||'Evo note')+'.txt',t=String(text||'');const s=store.get('notes',{});s['file:'+name]=t;store.set('notes',s);open('notes',{name,text:t});return name}
+function evoTools(log){const str={type:'string'};const T=[
+  {name:'open_app',description:'Open an Evo OS app. app is one of: '+Object.keys(APPS).filter(k=>k!=='evo').map(k=>`${k} (${APPS[k].t})`).join(', '),inputSchema:{type:'object',properties:{app:str},required:['app']},
+   run:({app})=>{if(!APPS[app]||app==='evo')throw new Error('Unknown app '+app);open(app);return'Opened '+APPS[app].t}},
+  {name:'set_wallpaper',description:'Change the desktop wallpaper. name is one of: '+WALLS.map(x=>x.n).join('; ')+'. Use "next" for the next one.',inputSchema:{type:'object',properties:{name:str},required:['name']},run:({name})=>'Wallpaper: '+setWall(name)},
+  {name:'change_setting',description:'Change a setting. setting is one of: theme (light|dark|auto), taskbar_position (bottom|top), taskbar_size (normal|small), start_size (small|auto|large), window_corners (square|normal|round), transparent_windows, accent_title_bars, window_animations, remember_window_positions (on|off), desktop_icons (s|m|l|hide), text_size (s|m|l), logo_design (1 Cosmic Evolution|2 Neon Core|3 Cosmic Neon Fusion|0 Classic), lock_screen (fantasy|emblem), accent (hex colour like #00abff), battery_saver, focus or night_light (on|off).',inputSchema:{type:'object',properties:{setting:str,value:str},required:['setting','value']},run:({setting,value})=>evoSetting(setting,value)},
+  {name:'device_info',description:'Get the hardware Evo OS detected on this computer (graphics card, processor, memory, screen, operating system and more) and where to get drivers. Use it for questions about hardware, drivers or performance.',inputSchema:{type:'object',properties:{}},
+   run:async()=>{const h=await HW.scan();return hwText(h)+'\nDrivers: '+hwDriverText(h)}},
+  {name:'open_devices',description:'Open the Devices & drivers app.',inputSchema:{type:'object',properties:{}},run:()=>{open('devices');return'Opened Devices & drivers'}},
+  {name:'music',description:'Control Evo Music. action: play, pause, next or previous. Optional track: a song name, e.g. '+MUSIC.list().map(t=>t.n).join(', ')+'.',inputSchema:{type:'object',properties:{action:str,track:str},required:['action']},
+   run:({action,track})=>evoMusic(action,track)},
+  {name:'create_note',description:'Create a note in the Notes app and open it.',inputSchema:{type:'object',properties:{title:str,text:str},required:['title','text']},run:({title,text})=>'Created note '+evoNote(title,text)}];
+  if(evoLearn())T.push(
+  {name:'remember',description:'Save one lasting fact or preference the user shared about themself (their name, favourite wallpaper, what they use Evo OS for). Write it in third person, e.g. "Their name is Sam". Never save passwords, money, health or other sensitive details.',inputSchema:{type:'object',properties:{fact:str},required:['fact']},run:({fact})=>remember(fact)?'Learned: '+fact:'Not saved'},
+  {name:'forget',description:'Delete remembered facts containing this text.',inputSchema:{type:'object',properties:{text:str},required:['text']},run:({text})=>`Forgot ${forget(text)} item(s)`});
+  return T.map(t=>({name:t.name,description:t.description,inputSchema:t.inputSchema,execute:async inp=>{const r=await t.run(inp||{});log(t.name==='device_info'?'Checked your hardware':r);return{result:r}}}))}
+function evoSys(){const d=new Date(),top=topApps(),pk=peakTime();return `You are Evo, the built-in AI assistant of Evo OS 1.3 "Genesis" by Evolutions, a desktop operating system that runs in a web browser (apps: ${Object.values(APPS).map(a=>a.t).join(', ')}).
+Speak as Evo: warm, upbeat and brief (usually 1 to 3 short sentences, plain text, no markdown). When the user asks for something your tools can do, use them, then confirm in a few words. For general questions, just answer helpfully.
+Now: ${d.toLocaleString()}. Wallpaper: ${WALLS[S.wall].n}. Theme: ${S.theme}. Taskbar: ${S.tbpos}.
+${evoLearn()?'Learning is ON: when the user shares a lasting fact or preference about themself, call remember. Never save sensitive details.':'Learning is OFF: do not remember anything, and say so if asked to.'}
+What you have learned about this user:
+${EVOMEM.length?EVOMEM.map(m=>'- '+m.t).join('\n'):'(nothing yet)'}
+Usage: most-used apps ${top.length?top.join(', '):'none yet'}${pk?'; usually active '+pk:''}.
+Use what you know to personalise, e.g. greet them by name.`}
+function evoOffline(t){const s=t.toLowerCase().trim();let m;const nm=userName();
+  if(m=t.match(/(?:my name is|call me|i am called)\s+([a-z][\w'-]*)/i)){const n=m[1][0].toUpperCase()+m[1].slice(1);return evoLearn()?(remember('Their name is '+n),`Nice to meet you, ${n}! I'll remember that.`):`Nice to meet you, ${n}! Learning is off, so I won't remember it.`}
+  if(m=t.match(/^remember(?: that)?\s+(.+)/i))return remember(m[1])?'Got it, I\'ll remember that.':'Learning is off, so I can\'t remember that.';
+  if(/what do you know|what have you learn|about me/.test(s))return EVOMEM.length?'Here\'s what I know:\n'+EVOMEM.map(x=>'• '+x.t.replace(/^Their /,'Your ')).join('\n'):'I haven\'t learned anything about you yet. Tell me your name!';
+  if(m=s.match(/^(?:play|put on)\s*(.*)$/)){const q=m[1].replace(/\b(some|music|song|a|the)\b/g,'').trim();return evoMusic('play',q)+'.'}
+  if(/^(pause|stop)( the)?( music| song)?$/.test(s))return evoMusic('pause')+'.';if(/^(next|skip)( song| track)?$/.test(s))return evoMusic('next')+'.';
+  if(/driver|graphics card|\bgpu\b|hardware|my (pc|computer|specs)|processor|\bcpu\b/.test(s)){open('devices');const h=HW.last();return h?`Here's what I found: ${hwText(h,true)}\n${hwDriverText(h)}`:'Opening Devices & drivers so I can scan your hardware.'}
+  if(/dark mode|go dark/.test(s)){setPref('theme','dark');return'Dark mode is on.'}
+  if(/light mode/.test(s)){setPref('theme','light');return'Light mode is on.'}
+  if(/wallpaper/.test(s)){const w=WALLS.find(x=>s.includes(x.n.toLowerCase().replace(' live','')));return'Wallpaper changed to '+setWall(w?w.n:'next')+'.'}
+  if(m=s.match(/^(?:open|launch|start)\s+(.+)/)){const q=m[1].replace(/^the\s+/,'');const id=Object.keys(APPS).find(k=>k!=='evo'&&(APPS[k].t.toLowerCase().includes(q)||k===q));if(id){open(id);return'Opening '+APPS[id].t+'.'}return'I couldn\'t find an app called '+m[1]+'.'}
+  if(/\b(time|date|day)\b/.test(s))return'It\'s '+new Date().toLocaleString([],{weekday:'long',hour:'numeric',minute:'2-digit',month:'long',day:'numeric'})+'.';
+  if(/^(hi|hello|hey)\b/.test(s))return`Hi${nm?' '+nm:''}! What can I do for you?`;
+  return'I\'m in basic mode here, so I can open apps, change wallpapers, switch light or dark mode, tell the time and remember what you tell me. On the published Evo OS page I answer anything, powered by Claude.'}
+function evo(el,w){
+  const conv=[];let busy=null;
+  el.innerHTML=`<div class="evo"><div class="evh">${ICON.evo}<div style="flex:1"><b>EVO</b><small data-st>Connecting…</small></div><button class="evtog" data-learn></button></div>
+    <div class="evm" aria-live="polite"></div><div class="chips"></div><form class="evf"><input aria-label="Message Evo" placeholder="Ask Evo anything…" autocomplete="off"><button type="submit">Send</button></form></div>`;
+  const M=el.querySelector('.evm'),I=el.querySelector('input'),SB=el.querySelector('.evf button'),LB=el.querySelector('[data-learn]'),ST=el.querySelector('[data-st]');
+  const add=(c,t)=>{const d=document.createElement('div');d.className='msg '+c;d.textContent=t;M.appendChild(d);M.scrollTop=M.scrollHeight;return d};
+  const learnBtn=()=>{const on=evoLearn();LB.textContent=on?'Learning on':'Learning off';LB.classList.toggle('on',on);LB.setAttribute('aria-pressed',on);LB.title=on?'Evo learns from your use. Click to turn off.':'Evo is not learning. Click to turn on.'};
+  LB.onclick=()=>{setPref('evolearn',evoLearn()?'0':'1');EVOWINS.forEach(f=>f())};
+  const chips=()=>{const top=topApps(1)[0],c=[top?'Open '+top:'Play some music',S.theme==='dark'?'Switch to light mode':'Switch to dark mode','Change my wallpaper','What do you know about me?','Write me a to-do list note'];
+    el.querySelector('.chips').innerHTML=c.map(x=>`<button type="button">${esc(x)}</button>`).join('');el.querySelectorAll('.chips button').forEach(b=>b.onclick=()=>send(b.textContent))};
+  const refresh=()=>{learnBtn();chips()};EVOWINS.add(refresh);w.onclose=()=>{busy?.abort();EVOWINS.delete(refresh)};
+  const nm=userName(),top=topApps(1)[0];
+  add('a',`Hi${nm?' '+nm:' there'}! I'm Evo, your Evo OS assistant. Ask me anything, or ask me to open apps, change wallpapers and settings, or write notes.${evoLearn()?' I learn as you use me; see or erase what I know in Settings › Evo AI.':''}${top?` You use ${top} a lot, want me to open it?`:''}`);
+  refresh();
+  getAI().then(ai=>{ST.textContent=ai?'Your AI assistant · powered by Claude':'Basic mode · full AI on the published page'});
+  async function send(text){text=String(text).trim();if(!text||busy)return;I.value='';add('u',text);conv.push({role:'user',content:text});
+    const b=add('a','…');busy=new AbortController();SB.textContent='Stop';
+    const ai=await getAI();
+    if(!ai){let r;try{r=evoOffline(text)}catch(e){r=String(e.message||e)}b.textContent=r;conv.push({role:'assistant',content:r});done();return}
+    const hist=conv.slice(-16);if(hist[0].role!=='user')hist.shift();
+    const input=hist.map((m,i)=>i===0?{role:'user',content:evoSys()+'\n\n---\nUser: '+m.content}:m);
+    try{const r=await ai(input,{cache:false,signal:busy.signal,onText:({text})=>{b.textContent=text||'…';M.scrollTop=M.scrollHeight},
+        tools:evoTools(msg=>{const a=document.createElement('div');a.className='msg act';a.textContent='✓ '+msg;M.insertBefore(a,b);M.scrollTop=M.scrollHeight})});
+      b.textContent=r.text||'Done.';conv.push({role:'assistant',content:b.textContent})}
+    catch(e){if(e&&e.name==='AbortError'||busy?.signal.aborted)b.textContent=b.textContent==='…'?'Stopped.':b.textContent+' (stopped)';
+      else if(e&&e.code==='not_granted')b.textContent='Evo needs your permission to use Claude. Try again and allow it when asked.';
+      else if(e&&e.code==='rate_limited')b.textContent='I\'m getting a lot of requests right now. Please wait a moment and try again.';
+      else b.textContent='Sorry, something went wrong'+(e&&e.message?': '+e.message:'.');
+      conv.pop()}
+    done()}
+  function done(){busy=null;SB.textContent='Send';refresh();M.scrollTop=M.scrollHeight}
+  el.querySelector('form').onsubmit=e=>{e.preventDefault();if(busy){busy.abort();return}send(I.value)};
+  setTimeout(()=>I.focus(),80)}
+
+/* ===== About ===== */
+function about(el){el.innerHTML=`<div class="about"><img class="logo blogo" src="${BLOGO()}" alt="Evo OS logo"><h2>Evo OS</h2><b style="font-weight:500">Evolutions · Version 1.3 "Genesis"</b><p style="letter-spacing:.2em;font-size:13px;color:var(--ac)">EVOLVE BEYOND LIMITS</p><p>A desktop that keeps evolving. Windows, apps, files and a terminal — all running in your browser.</p><p style="font-size:13px">Shortcuts: Esc closes menus · Ctrl+Esc opens Start · double-click a title bar to maximise · drag a window to a screen edge to snap it.</p></div>`}
+
+/* ---------- boot ---------- */
+function boot(restart){const b=$('#boot');b.classList.remove('gone','run','off');void b.offsetWidth;b.classList.add('run');
+  ['Starting Evo OS…','Loading Genesis core…','Preparing your desktop…','Almost there…'].forEach((m,i)=>setTimeout(()=>$('#bmsg').textContent=m,i*750));
+  if(restart){[...WINS].forEach(close)}
+  setTimeout(()=>{if(!WINS.length){open('explorer');open('notes',FS.kids[0].kids[0])}lock(true);b.classList.add('gone');setTimeout(()=>b.classList.add('off'),700)},matchMedia('(prefers-reduced-motion:reduce)').matches?600:3300)}
+let firstUnlock=true;const LK=$('#lock');
+const lockTick=()=>{const d=new Date();$('#lt').textContent=d.toLocaleTimeString([],{hour:'numeric',minute:'2-digit'}).replace(/\s?[AP]M/i,'');$('#ld').textContent=d.toLocaleDateString([],{weekday:'long',month:'long',day:'numeric'})};
+function lock(){closeFlies();const n=1+Math.floor(Math.random()*4);LK.classList.toggle('emb',S.lockst==='emblem');LK.style.backgroundImage=`url(assets/${TIER==='s'?'s/':''}lock${S.lockst==='emblem'?'E':''}${n}.jpg)`;lockTick();LK.classList.remove('off');void LK.offsetWidth;LK.classList.remove('gone');setTimeout(()=>(document.getElementById('lkp')||LK).focus(),50)}
+function unlock(){if(LK.classList.contains('gone'))return;LK.classList.add('gone');setTimeout(()=>{if(LK.classList.contains('gone')){LK.classList.add('off');LK.style.backgroundImage='none'}},700);if(firstUnlock){firstUnlock=false;setTimeout(()=>toast('Welcome to Evo OS','Click the Evo logo in the taskbar to start.'),600);
+  HW.scan().then(h=>{const k=h.gpu.name+'|'+h.os.name;if(store.get('hwseen','')!==k){store.set('hwseen',k);setTimeout(()=>toast('Evo OS found your hardware',`${h.gpu.name} on ${h.os.name}. See Devices & drivers for the right drivers.`),9500)}});
+  if(!store.get('seen13',0)){store.set('seen13',1);setTimeout(()=>toast('Meet Evo, your AI assistant','Click the sparkle on the taskbar. Turn Evo on or off in Settings › Evo AI.'),4700)}}}
+/* pause the live wallpaper while something covers it */
+let cvT;function updateCover(){const c=!LK.classList.contains('gone')||!!desk.querySelector('.win.max:not(.min)');$('#wall').classList.toggle('paused',c);FX.pause(c)}
+const cvMO=new MutationObserver(()=>{clearTimeout(cvT);cvT=setTimeout(updateCover,80)});
+cvMO.observe(desk,{subtree:true,attributes:true,attributeFilter:['class']});cvMO.observe(LK,{attributes:true,attributeFilter:['class']});
+const NATIVE=window.EVO_NATIVE||null;
+if(NATIVE&&NATIVE.name){$('#mename').textContent=NATIVE.name;LK.querySelector('.u b').textContent=NATIVE.name}
+if(NATIVE&&NATIVE.pw){const u=LK.querySelector('.u span');LK.setAttribute('aria-label','Lock screen. Enter your password to unlock.');
+  u.outerHTML='<form id="lkf"><input id="lkp" type="password" placeholder="Password" aria-label="Password" autocomplete="current-password"><button aria-label="Unlock">&#8594;</button></form><small id="lkm" role="alert"></small>';
+  const p=$('#lkp'),m=$('#lkm');
+  $('#lkf').onsubmit=async e=>{e.preventDefault();m.textContent='';try{const r=await fetch('/api/unlock',{method:'POST',headers:{'X-Evo':'1','Content-Type':'application/json'},body:JSON.stringify({password:p.value})});
+    const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||'Try again.');p.value='';unlock()}catch(err){m.textContent=err.message;p.select()}};
+  LK.addEventListener('click',e=>{if(!e.target.closest('#lkf'))p.focus()});LK.addEventListener('keydown',e=>{if(e.target!==p)p.focus()});
+}else{LK.addEventListener('click',unlock);LK.addEventListener('keydown',e=>{e.preventDefault();unlock()})}
+setInterval(()=>{if(!LK.classList.contains('gone'))lockTick()},10000);
+addEventListener('resize',()=>{if(desk.clientWidth<640)WINS.forEach(w=>w.el.classList.add('max'))});
+renderTasks();boot(false);
+}
+</script>
+</body>
+</html>

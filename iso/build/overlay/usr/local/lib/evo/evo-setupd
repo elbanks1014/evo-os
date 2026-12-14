@@ -1,0 +1,928 @@
+#!/usr/bin/env python3
+"""evo-setupd: serves Evo OS on 127.0.0.1:8088 and applies first-run setup.
+
+Runs as root so it can set the password, network, date and time, and prepare
+the disk that keeps Evo OS between restarts. It only listens on localhost and
+only answers API calls that carry the X-Evo header with a JSON body, which a
+web page on another site cannot send (the browser would need a CORS
+preflight this server never approves).
+"""
+import ipaddress
+import json
+import mimetypes
+import os
+import re
+import socket
+import subprocess
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import unquote, urlparse
+
+PORT = 8088
+WEB = "/opt/evo-os"
+SETUP = "/opt/evo-setup"
+STATE = "/var/lib/evo"
+DONE = STATE + "/setup-done"
+CONF = STATE + "/config.json"
+USER = "evo"
+
+
+def run(cmd, inp=None, timeout=60):
+    try:
+        p = subprocess.run(cmd, input=inp, capture_output=True, text=True, timeout=timeout)
+        return p.returncode, (p.stdout + p.stderr).strip()
+    except Exception as e:
+        return 1, str(e)
+
+
+def conf():
+    try:
+        with open(CONF) as f:
+            return json.load(f)
+    except Exception:
+        return {}
+
+
+def save_conf(**kw):
+    os.makedirs(STATE, exist_ok=True)
+    c = conf()
+    c.update(kw)
+    tmp = CONF + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(c, f)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, CONF)
+    os.sync()
+
+
+def has_password():
+    try:
+        with open("/etc/shadow") as f:
+            for line in f:
+                p = line.split(":")
+                if p[0] == USER:
+                    return p[1] not in ("", "*", "!", "!*") and not p[1].startswith("!")
+    except Exception:
+        pass
+    return False
+
+
+def check_password(pw):
+    # unix_chkpwd uses the system's own password hashing (yescrypt, SHA-512, ...)
+    try:
+        p = subprocess.run(["/usr/sbin/unix_chkpwd", USER, "nonull"], input=pw.encode() + b"\0",
+                           capture_output=True, timeout=10)
+        return p.returncode == 0
+    except Exception:
+        return False
+
+
+def persistent():
+    try:
+        return bool(os.listdir("/run/live/persistence"))
+    except Exception:
+        return False
+
+
+def disks():
+    rc, out = run(["lsblk", "-J", "-b", "-o", "NAME,SIZE,TYPE,MODEL,RO,FSTYPE"])
+    found = []
+    if rc:
+        return found
+    for d in json.loads(out).get("blockdevices", []):
+        name = d.get("name", "")
+        if d.get("type") != "disk" or str(d.get("ro")) in ("1", "True", "true") or d.get("children") \
+                or d.get("fstype") or re.match(r"(sr|loop|zram|ram|fd)", name):
+            continue
+        size = int(d.get("size") or 0)
+        if size < 2 * 1024 ** 3:
+            continue
+        found.append({"dev": "/dev/" + name, "size": size, "model": (d.get("model") or "").strip()})
+    return found
+
+
+def interfaces():
+    rc, out = run(["nmcli", "-t", "-f", "DEVICE,TYPE,STATE,CONNECTION", "device"])
+    res = []
+    for line in out.splitlines() if rc == 0 else []:
+        parts = re.split(r"(?<!\\):", line)
+        if len(parts) < 4 or parts[1] not in ("ethernet", "wifi"):
+            continue
+        dev = parts[0]
+        _, ip = run(["nmcli", "-g", "IP4.ADDRESS", "device", "show", dev])
+        _, gw = run(["nmcli", "-g", "IP4.GATEWAY", "device", "show", dev])
+        _, method = run(["nmcli", "-g", "ipv4.method", "connection", "show", parts[3]]) if parts[3] else (0, "")
+        res.append({"dev": dev, "type": parts[1], "state": parts[2], "conn": parts[3].replace("\\:", ":"),
+                    "ip": ip.split("|")[0].strip(), "gateway": gw.strip(), "method": method.strip()})
+    return res
+
+
+def wifi_list():
+    rc, out = run(["nmcli", "-t", "-f", "SSID,SIGNAL,SECURITY", "device", "wifi", "list", "--rescan", "auto"], timeout=25)
+    seen, res = set(), []
+    for line in out.splitlines() if rc == 0 else []:
+        p = re.split(r"(?<!\\):", line)
+        if len(p) >= 3 and p[0] and p[0] not in seen:
+            seen.add(p[0])
+            res.append({"ssid": p[0].replace("\\:", ":"), "signal": int(p[1] or 0), "secure": bool(p[2].strip())})
+    return sorted(res, key=lambda x: -x["signal"])[:20]
+
+
+def zones():
+    rc, out = run(["timedatectl", "list-timezones"])
+    return out.splitlines() if rc == 0 else ["UTC"]
+
+
+def state():
+    _, tz = run(["timedatectl", "show", "-p", "Timezone", "--value"])
+    _, ntp = run(["timedatectl", "show", "-p", "NTP", "--value"])
+    ifs = interfaces()
+    return {
+        "done": os.path.exists(DONE),
+        "persistent": persistent(),
+        "live": os.path.exists(SQUASH),
+        "persistence_param": "persistence" in open("/proc/cmdline").read().split(),
+        "disks": disks() if os.path.exists(SQUASH) else [],
+        "interfaces": ifs,
+        "wifi": wifi_list() if any(i["type"] == "wifi" for i in ifs) else [],
+        "timezone": tz or "UTC",
+        "ntp": ntp == "yes",
+        "zones": zones(),
+        "hostname": socket.gethostname(),
+        "name": conf().get("name", ""),
+        "has_password": has_password(),
+        "now": int(time.time()),
+    }
+
+
+class Fail(Exception):
+    pass
+
+
+def api_network(b):
+    dev = b.get("dev", "")
+    ifs = {i["dev"]: i for i in interfaces()}
+    if dev not in ifs:
+        raise Fail("That network adapter wasn't found.")
+    i = ifs[dev]
+    if i["type"] == "wifi":
+        ssid, pw = b.get("ssid", ""), b.get("password", "")
+        if not ssid:
+            raise Fail("Choose a Wi-Fi network.")
+        cmd = ["nmcli", "device", "wifi", "connect", ssid, "ifname", dev] + (["password", pw] if pw else [])
+        rc, out = run(cmd, timeout=45)
+        if rc:
+            raise Fail("Couldn't connect to " + ssid + ". Check the password and try again.")
+        return {"message": "Connected to " + ssid}
+    con = i["conn"]
+    if not con:
+        con = "Evo " + dev
+        rc, out = run(["nmcli", "connection", "add", "type", "ethernet", "ifname", dev, "con-name", con])
+        if rc:
+            raise Fail(out)
+    if b.get("mode") == "static":
+        try:
+            iface = ipaddress.ip_interface(b.get("ip", "").strip())
+            if iface.network.prefixlen == 32 and "/" not in b.get("ip", ""):
+                iface = ipaddress.ip_interface(b["ip"].strip() + "/24")
+            gw = ipaddress.ip_address(b.get("gateway", "").strip())
+            dns = [str(ipaddress.ip_address(x)) for x in re.split(r"[ ,]+", b.get("dns", "").strip()) if x]
+        except ValueError:
+            raise Fail("Check the IP address, gateway and DNS. Example: 192.168.1.50/24, 192.168.1.1, 1.1.1.1")
+        args = ["ipv4.method", "manual", "ipv4.addresses", str(iface), "ipv4.gateway", str(gw),
+                "ipv4.dns", " ".join(dns) or str(gw)]
+    else:
+        args = ["ipv4.method", "auto", "ipv4.addresses", "", "ipv4.gateway", "", "ipv4.dns", ""]
+    rc, out = run(["nmcli", "connection", "modify", con] + args + ["connection.autoconnect", "yes"])
+    if rc:
+        raise Fail(out)
+    rc, out = run(["nmcli", "connection", "up", con], timeout=45)
+    if rc:
+        raise Fail("Settings saved, but the connection didn't come up: " + out.splitlines()[-1][:160])
+    return {"message": "Network connected"}
+
+
+def api_time(b):
+    tz = b.get("timezone", "")
+    if tz not in zones():
+        raise Fail("Choose a time zone from the list.")
+    rc, out = run(["timedatectl", "set-timezone", tz])
+    if rc:
+        raise Fail(out)
+    ntp = bool(b.get("ntp", True))
+    run(["timedatectl", "set-ntp", "true" if ntp else "false"])
+    if not ntp:
+        dt = b.get("datetime", "")
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}", dt):
+            raise Fail("Enter the date and time.")
+        time.sleep(0.5)
+        rc, out = run(["timedatectl", "set-time", dt.replace("T", " ") + ":00"])
+        if rc:
+            raise Fail(out)
+    return {"message": "Date and time saved"}
+
+
+def api_account(b):
+    pw, name, host = b.get("password", ""), b.get("name", "").strip()[:40], b.get("hostname", "").strip().lower()
+    if len(pw) < 4:
+        raise Fail("Use a password with at least 4 characters.")
+    if host and not re.fullmatch(r"[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?", host):
+        raise Fail("A computer name can use letters, numbers and hyphens.")
+    rc, out = run(["chpasswd"], inp=f"{USER}:{pw}\n")
+    if rc:
+        raise Fail(out)
+    if host:
+        run(["hostnamectl", "set-hostname", host])
+        try:
+            with open("/etc/hosts") as f:
+                h = f.read()
+            h = re.sub(r"^127\.0\.1\.1\s+.*$", "127.0.1.1\t" + host, h, flags=re.M)
+            if "127.0.1.1" not in h:
+                h += "127.0.1.1\t" + host + "\n"
+            with open("/etc/hosts", "w") as f:
+                f.write(h)
+        except Exception:
+            pass
+    save_conf(name=name)
+    return {"message": "Account saved"}
+
+
+MEDIUM = "/run/live/medium"
+SQUASH = MEDIUM + "/live/filesystem.squashfs"
+TARGET = "/mnt/evo-target"
+INSTALL = {"state": "idle", "step": "", "pct": 0, "error": ""}
+
+
+def part_name(dev, n):
+    return dev + ("p%d" % n if dev[-1].isdigit() else str(n))
+
+
+def _step(text, pct):
+    INSTALL.update(step=text, pct=pct)
+
+
+def _must(cmd, what, inp=None, timeout=900):
+    rc, out = run(cmd, inp=inp, timeout=timeout)
+    if rc:
+        raise Fail(what + ": " + (out.strip().splitlines() or ["failed"])[-1][:200])
+    return out
+
+
+def _chroot(*cmd, what="Configuring Evo OS", timeout=900):
+    env_cmd = ["chroot", TARGET, "env", "DEBIAN_FRONTEND=noninteractive", "LC_ALL=C"] + list(cmd)
+    return _must(env_cmd, what, timeout=timeout)
+
+
+def _uuid(dev):
+    return _must(["blkid", "-s", "UUID", "-o", "value", dev], "Reading the disk").strip()
+
+
+def _install(dev):
+    mounted = []
+    try:
+        _step("Preparing the disk", 3)
+        p_bios, p_efi, p_root = part_name(dev, 1), part_name(dev, 2), part_name(dev, 3)
+        _must(["wipefs", "-a", dev], "Clearing the disk")
+        layout = ("label: gpt\n"
+                  "size=1MiB, type=21686148-6449-6E6F-744E-656564454649, name=bios\n"
+                  "size=256MiB, type=C12A7328-F81F-11D2-BA4B-00A0C93EC93B, name=EFI\n"
+                  "type=0FC63DAF-8483-4772-8E79-3D69D8477DE4, name=evo-root\n")
+        _must(["sfdisk", "-q", dev], "Partitioning the disk", inp=layout)
+        run(["partprobe", dev])
+        _must(["udevadm", "settle"], "Waiting for the disk")
+        for _ in range(20):
+            if os.path.exists(p_root):
+                break
+            time.sleep(0.5)
+        _step("Formatting", 7)
+        _must(["mkfs.vfat", "-F", "32", "-n", "EVO-EFI", p_efi], "Formatting the EFI partition")
+        _must(["mkfs.ext4", "-q", "-F", "-L", "evo-root", p_root], "Formatting Evo OS's partition")
+        os.makedirs(TARGET, exist_ok=True)
+        _must(["mount", p_root, TARGET], "Mounting the disk")
+        mounted.append(TARGET)
+
+        _step("Copying Evo OS", 10)
+        proc = subprocess.Popen(["unsquashfs", "-f", "-percentage", "-d", TARGET, SQUASH],
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        for line in proc.stdout:
+            line = line.strip()
+            if line.isdigit():
+                INSTALL["pct"] = 10 + int(line) * 70 // 100
+        if proc.wait():
+            raise Fail("Copying Evo OS failed. The disk may be too small.")
+
+        _step("Setting up the system", 82)
+        os.makedirs(TARGET + "/boot/efi", exist_ok=True)
+        _must(["mount", p_efi, TARGET + "/boot/efi"], "Mounting the EFI partition")
+        mounted.append(TARGET + "/boot/efi")
+        for d in ("dev", "dev/pts", "proc", "sys", "run"):
+            os.makedirs(TARGET + "/" + d, exist_ok=True)
+            _must(["mount", "--bind", "/" + d, TARGET + "/" + d], "Preparing the new system")
+            mounted.append(TARGET + "/" + d)
+        if os.path.isdir("/sys/firmware/efi/efivars"):
+            run(["mount", "--bind", "/sys/firmware/efi/efivars", TARGET + "/sys/firmware/efi/efivars"])
+            mounted.append(TARGET + "/sys/firmware/efi/efivars")
+        ru, eu = _uuid(p_root), _uuid(p_efi)
+        with open(TARGET + "/etc/fstab", "w") as f:
+            f.write("# Evo OS\nUUID=%s / ext4 errors=remount-ro 0 1\nUUID=%s /boot/efi vfat umask=0077 0 1\n" % (ru, eu))
+        host = socket.gethostname() or "evo-os"
+        with open(TARGET + "/etc/hostname", "w") as f:
+            f.write(host + "\n")
+        with open(TARGET + "/etc/hosts", "w") as f:
+            f.write("127.0.0.1\tlocalhost\n127.0.1.1\t%s\n::1\tlocalhost ip6-localhost ip6-loopback\n" % host)
+        open(TARGET + "/etc/machine-id", "w").close()   # a fresh id is made on first start
+        # keep the network settings made during setup
+        nm = "/etc/NetworkManager/system-connections"
+        if os.path.isdir(nm):
+            run(["cp", "-a", nm + "/.", TARGET + nm + "/"])
+
+        _step("Removing the live system parts", 86)
+        _chroot("dpkg", "--purge", "--force-depends", "live-boot", "live-boot-initramfs-tools",
+                "live-config", "live-config-systemd", what="Removing live system parts")
+        for g in ("/usr/lib/systemd/system-generators/live-config-getty-generator",
+                  "/lib/systemd/system-generators/live-config-getty-generator"):
+            if os.path.exists(TARGET + g):
+                os.remove(TARGET + g)
+
+        for link in ("vmlinuz", "initrd.img"):
+            if not os.path.lexists(TARGET + "/" + link):
+                kv = sorted(x for x in os.listdir(TARGET + "/boot") if x.startswith("vmlinuz-"))[-1][8:]
+                os.symlink("boot/%s-%s" % (link, kv), TARGET + "/" + link)
+        # Evo OS's boot menu follows new kernels through the /vmlinuz links, so Debian's
+        # regenerate-the-menu hooks are set aside (a diversion survives grub updates)
+        for hook in ("/etc/kernel/postinst.d/zz-update-grub", "/etc/kernel/postrm.d/zz-update-grub"):
+            if os.path.exists(TARGET + hook):
+                _chroot("dpkg-divert", "--local", "--rename", "--divert", hook + ".evo-off", "--add", hook,
+                        what="Setting up kernel updates")
+        with open(TARGET + "/etc/default/grub", "w") as f:   # used only if someone runs update-grub by hand
+            f.write('GRUB_DEFAULT=0\nGRUB_TIMEOUT=2\nGRUB_DISTRIBUTOR="Evo OS"\n'
+                    'GRUB_CMDLINE_LINUX_DEFAULT="quiet"\nGRUB_CMDLINE_LINUX=""\nGRUB_DISABLE_OS_PROBER=true\n')
+        _step("Building the startup files", 89)
+        _chroot("update-initramfs", "-u", "-k", "all", what="Building the startup files")
+
+        _step("Installing the boot loader", 94)
+        _chroot("grub-install", "--target=i386-pc", dev, what="Installing the BIOS boot loader")
+        _chroot("grub-install", "--target=x86_64-efi", "--efi-directory=/boot/efi", "--removable",
+                "--no-nvram", "--bootloader-id=EvoOS", what="Installing the UEFI boot loader")
+        cfg = ("set timeout=2\nset default=0\ninsmod part_gpt\ninsmod ext2\ninsmod all_video\n"
+               "search --no-floppy --fs-uuid --set=root %s\n"
+               "set menu_color_normal=white/black\nset menu_color_highlight=black/light-magenta\n"
+               # /vmlinuz and /initrd.img always point at the newest kernel (Debian moves them on
+               # every kernel update), and the .old links at the one before it
+               'menuentry "Evo OS" {\n  linux /vmlinuz root=UUID=%s ro quiet\n  initrd /initrd.img\n}\n'
+               'if [ -f /vmlinuz.old ]; then\n menuentry "Evo OS (previous version)" {\n'
+               '  linux /vmlinuz.old root=UUID=%s ro quiet\n  initrd /initrd.img.old\n }\nfi\n'
+               'menuentry "Evo OS (safe mode)" {\n  linux /vmlinuz root=UUID=%s ro single nomodeset\n  initrd /initrd.img\n}\n'
+               % (ru, ru, ru, ru))
+        with open(TARGET + AUTO_CONF, "w") as f:
+            f.write('// Evo OS: automatic security updates\nAPT::Periodic::Update-Package-Lists "1";\n'
+                    'APT::Periodic::Unattended-Upgrade "1";\nAPT::Periodic::AutocleanInterval "7";\n')
+        os.makedirs(TARGET + "/boot/grub", exist_ok=True)
+        with open(TARGET + "/boot/grub/grub.cfg", "w") as f:
+            f.write(cfg)
+        os.sync()
+        _step("Evo OS is installed", 100)
+        INSTALL["state"] = "done"
+    except Fail as e:
+        INSTALL.update(state="error", error=str(e))
+    except Exception as e:
+        INSTALL.update(state="error", error="Install failed: " + str(e)[:200])
+    finally:
+        for m in reversed(mounted):
+            run(["umount", "-l", m])
+        os.sync()
+
+
+def api_install(b):
+    if not os.path.exists(SQUASH):
+        raise Fail("Evo OS is already installed.")
+    dev = b.get("dev", "")
+    if dev not in [d["dev"] for d in disks()]:
+        raise Fail("That disk isn't empty or wasn't found.")
+    if INSTALL["state"] == "running":
+        raise Fail("Install is already running.")
+    INSTALL.update(state="running", step="Starting", pct=1, error="")
+    threading.Thread(target=_install, args=(dev,), daemon=True).start()
+    return {"message": "Installing"}
+
+
+def api_finish(b):
+    os.makedirs(STATE, exist_ok=True)
+    open(DONE, "w").close()
+    return {"message": "Setup complete"}
+
+
+def api_reboot(b):
+    threading.Timer(1.0, lambda: run(["systemctl", "reboot"])).start()
+    return {"message": "Restarting"}
+
+
+# ---- Evo OS desktop updates: signed releases of the Evo OS desktop itself ----
+# A release is evo-update.json (what's new, the package's sha256), evo-update.json.sig (an Ed25519
+# signature of that file's exact bytes) and the package (a .tar.gz of the desktop's files).
+# Only a release signed with the Evo OS release key is installed, whoever serves it.
+import base64
+import hashlib
+import shutil
+import tarfile
+import urllib.request
+from urllib.parse import urljoin
+
+DESK_DIR = STATE + "/desktop"
+DESK_CUR = DESK_DIR + "/current"
+DESK_INFO = DESK_DIR + "/desktop.json"
+FEED_CONF = "/etc/evo/update.json"
+PUBKEY = "/usr/local/lib/evo/release-key.pub"
+MAX_PKG = 300 * 1024 * 1024
+DESK = {"state": "idle", "step": "", "pct": 0, "error": "", "available": None, "last_check": 0}
+
+
+def web_root():
+    try:
+        r = os.path.realpath(DESK_CUR)
+        if r.startswith(DESK_DIR + "/") and os.path.isfile(r + "/index.html"):
+            return r
+    except Exception:
+        pass
+    return WEB
+
+
+def _vtuple(v):
+    try:
+        return tuple(int(x) for x in str(v).split("."))
+    except Exception:
+        return (0,)
+
+
+def desktop_version():
+    try:
+        with open(web_root() + "/version.json") as f:
+            return json.load(f)
+    except Exception:
+        return {"version": "1.3.0", "name": "Genesis"}
+
+
+def _desk_info():
+    try:
+        with open(DESK_INFO) as f:
+            return json.load(f)
+    except Exception:
+        return {}
+
+
+def _feed():
+    try:
+        with open(FEED_CONF) as f:
+            return json.load(f).get("feed", "").strip()
+    except Exception:
+        return ""
+
+
+def _fetch(url, limit, timeout=60):
+    if not url.startswith(("https://", "http://")):
+        raise Fail("The update address isn't a web address.")
+    req = urllib.request.Request(url, headers={"User-Agent": "Evo-OS-Update/1"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        data = r.read(limit + 1)
+    if len(data) > limit:
+        raise Fail("The update is larger than expected.")
+    return data
+
+
+def _verify(data, sig_b64):
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+    from cryptography.exceptions import InvalidSignature
+    with open(PUBKEY) as f:
+        key = Ed25519PublicKey.from_public_bytes(base64.b64decode(f.read().strip()))
+    try:
+        key.verify(base64.b64decode(sig_b64.strip()), data)
+    except (InvalidSignature, ValueError):
+        raise Fail("This update isn't signed by Evo OS, so it wasn't installed.")
+
+
+def _desk_check():
+    feed = _feed()
+    if not feed:
+        DESK.update(available=None, error="")
+        return
+    try:
+        raw = _fetch(feed, 256 * 1024, timeout=30)
+        sig = _fetch(feed + ".sig", 4096, timeout=30).decode()
+    except Fail:
+        raise
+    except Exception:
+        raise Fail("Couldn't reach the Evo OS update server.")
+    _verify(raw, sig)
+    m = json.loads(raw)
+    if m.get("product") != "evo-os-desktop" or not re.fullmatch(r"\d+(\.\d+){1,3}", str(m.get("version", ""))):
+        raise Fail("The Evo OS update information isn't valid.")
+    if not re.fullmatch(r"[A-Za-z0-9._-]+\.tar\.gz", str(m.get("package", ""))) or not re.fullmatch(r"[0-9a-f]{64}", str(m.get("sha256", ""))):
+        raise Fail("The Evo OS update information isn't valid.")
+    newer = _vtuple(m["version"]) > _vtuple(desktop_version().get("version"))
+    DESK.update(available=dict(m, url=urljoin(feed, m["package"])) if newer else None,
+                last_check=int(time.time() * 1000), error="")
+
+
+def _desk_install():
+    m = DESK.get("available")
+    DESK.update(state="installing", step="Downloading Evo OS " + (m or {}).get("version", ""), pct=5, error="")
+    tmp = None
+    try:
+        if not m:
+            raise Fail("There's no Evo OS update to install.")
+        size = int(m.get("size") or 0)
+        if not 0 < size <= MAX_PKG:
+            raise Fail("The update is larger than expected.")
+        req = urllib.request.Request(m["url"], headers={"User-Agent": "Evo-OS-Update/1"})
+        os.makedirs(DESK_DIR, exist_ok=True)
+        pkg = DESK_DIR + "/download.tar.gz"
+        h, got = hashlib.sha256(), 0
+        with urllib.request.urlopen(req, timeout=60) as r, open(pkg, "wb") as out:
+            while True:
+                chunk = r.read(1 << 16)
+                if not chunk:
+                    break
+                got += len(chunk)
+                if got > size:
+                    raise Fail("The update is larger than expected.")
+                h.update(chunk)
+                out.write(chunk)
+                DESK["pct"] = 5 + got * 70 // size
+        if got != size or h.hexdigest() != m["sha256"]:
+            raise Fail("The download didn't match the signed update. Try again.")
+        DESK.update(step="Installing Evo OS " + m["version"], pct=80)
+        ver = m["version"]
+        tmp = DESK_DIR + "/." + ver + ".new"
+        shutil.rmtree(tmp, ignore_errors=True)
+        os.makedirs(tmp)
+        with tarfile.open(pkg, "r:gz") as t:
+            total = 0
+            for mem in t.getmembers():
+                if not (mem.isfile() or mem.isdir()):
+                    raise Fail("The update package isn't valid.")
+                total += mem.size
+            if total > 4 * MAX_PKG:
+                raise Fail("The update package isn't valid.")
+            t.extractall(tmp, filter="data")
+        if not os.path.isfile(tmp + "/index.html"):
+            raise Fail("The update package isn't valid.")
+        with open(tmp + "/version.json", "w") as f:
+            json.dump({"version": ver, "name": m.get("name", "")}, f)
+        dest = DESK_DIR + "/" + ver
+        shutil.rmtree(dest, ignore_errors=True)
+        os.rename(tmp, dest)
+        tmp = None
+        _desk_switch(ver)
+        os.remove(pkg)
+        DESK.update(state="idle", step="", pct=100, available=None)
+    except Fail as e:
+        DESK.update(state="error", error=str(e))
+    except Exception as e:
+        DESK.update(state="error", error="Installing the Evo OS update failed: " + str(e)[:200])
+    finally:
+        if tmp:
+            shutil.rmtree(tmp, ignore_errors=True)
+        os.sync()
+
+
+def _desk_switch(ver):
+    """Point Evo OS at version ver (a folder in DESK_DIR, or 'builtin'), keeping the one before it."""
+    info = _desk_info()
+    now = info.get("current", "builtin")
+    link = DESK_DIR + "/.current.new"
+    if os.path.lexists(link):
+        os.remove(link)
+    if ver == "builtin":
+        if os.path.lexists(DESK_CUR):
+            os.remove(DESK_CUR)
+    else:
+        os.symlink(ver, link)
+        os.replace(link, DESK_CUR)
+    info.update(current=ver, previous=now if now != ver else info.get("previous"))
+    with open(DESK_INFO + ".tmp", "w") as f:
+        json.dump(info, f)
+    os.replace(DESK_INFO + ".tmp", DESK_INFO)
+    keep = {info.get("current"), info.get("previous")}
+    for d in os.listdir(DESK_DIR):    # only the current and previous versions are kept
+        p = os.path.join(DESK_DIR, d)
+        if os.path.isdir(p) and not os.path.islink(p) and not d.startswith(".") and d not in keep:
+            shutil.rmtree(p, ignore_errors=True)
+
+
+def desktop_state():
+    info = _desk_info()
+    prev = info.get("previous")
+    prev_ok = prev == "builtin" or (prev and os.path.isfile(DESK_DIR + "/" + prev + "/index.html"))
+    v = desktop_version()
+    return dict(DESK, version=v.get("version"), name=v.get("name", ""), feed=bool(_feed()),
+                previous=prev if prev_ok else None)
+
+
+def api_desktop(act):
+    if DESK["state"] == "installing":
+        raise Fail("Evo Update is already installing Evo OS.")
+    if act == "desktop_install":
+        threading.Thread(target=_desk_install, daemon=True).start()
+        time.sleep(0.2)
+    elif act == "desktop_rollback":
+        prev = desktop_state().get("previous")
+        if not prev:
+            raise Fail("There's no earlier version of Evo OS to go back to.")
+        _desk_switch(prev)
+        DESK.update(available=None)
+        os.sync()
+
+
+# ---- Evo Update: Debian security and stability updates for an installed Evo OS ----
+AUTO_CONF = "/etc/apt/apt.conf.d/20auto-upgrades"
+UPD_FILE = STATE + "/updates.json"
+UPD = {"state": "idle", "step": "", "pct": 0, "error": "", "available": [], "last_check": 0,
+       "last_install": 0, "installed_count": 0}
+APT_ENV = dict(os.environ, DEBIAN_FRONTEND="noninteractive", LC_ALL="C", APT_LISTCHANGES_FRONTEND="none")
+APT_OPTS = ["-o", "DPkg::Lock::Timeout=600", "-o", "Dpkg::Options::=--force-confdef",
+            "-o", "Dpkg::Options::=--force-confold"]
+
+
+def installed_system():
+    return not os.path.exists(SQUASH)
+
+
+def _upd_load():
+    try:
+        with open(UPD_FILE) as f:
+            d = json.load(f)
+        for k in ("available", "last_check", "last_install", "installed_count"):
+            if k in d:
+                UPD[k] = d[k]
+    except Exception:
+        pass
+
+
+def _upd_save():
+    os.makedirs(STATE, exist_ok=True)
+    tmp = UPD_FILE + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump({k: UPD[k] for k in ("available", "last_check", "last_install", "installed_count")}, f)
+    os.replace(tmp, UPD_FILE)
+
+
+def auto_updates():
+    try:
+        with open(AUTO_CONF) as f:
+            return 'Unattended-Upgrade "1"' in f.read()
+    except Exception:
+        return False
+
+
+def set_auto_updates(on):
+    v = "1" if on else "0"
+    with open(AUTO_CONF, "w") as f:
+        f.write('// Evo OS: automatic security updates\nAPT::Periodic::Update-Package-Lists "%s";\n'
+                'APT::Periodic::Unattended-Upgrade "%s";\nAPT::Periodic::AutocleanInterval "7";\n' % (v, v))
+
+
+def restart_needed():
+    if os.path.exists("/run/reboot-required") or os.path.exists("/var/run/reboot-required"):
+        return True
+    try:
+        newest = os.path.basename(os.path.realpath("/vmlinuz"))[len("vmlinuz-"):]
+        return bool(newest) and newest != os.uname().release
+    except Exception:
+        return False
+
+
+def _apt(cmd, timeout=3600):
+    p = subprocess.run(cmd, capture_output=True, text=True, env=APT_ENV, timeout=timeout)
+    return p.returncode, p.stdout + p.stderr
+
+
+def _list_upgrades():
+    rc, out = _apt(["apt-get", "-s", "-o", "Debug::NoLocking=1", "full-upgrade"])
+    if rc:
+        raise Fail("Couldn't work out the updates: " + out.strip().splitlines()[-1][:200])
+    items = []
+    for line in out.splitlines():
+        m = re.match(r"Inst (\S+)(?: \[([^\]]+)\])? \((\S+) ([^\[)]+)", line)
+        if m:
+            items.append({"name": m.group(1), "from": m.group(2) or "", "to": m.group(3),
+                          "source": m.group(4).strip(), "security": "security" in m.group(4)})
+    return items
+
+
+def _upd_check():
+    UPD.update(state="checking", step="Checking for updates", pct=0, error="")
+    try:
+        rc, out = _apt(["apt-get", "-q", "-o", "DPkg::Lock::Timeout=600", "update"], timeout=900)
+        if rc or "Failed to fetch" in out or "Temporary failure" in out:
+            raise Fail("Couldn't reach the update servers. Check your network connection.")
+        UPD["available"] = _list_upgrades()
+        UPD["last_check"] = int(time.time() * 1000)
+        UPD["state"] = "idle"
+        try:
+            _desk_check()
+        except Fail as e:
+            DESK.update(error=str(e))
+        except Exception as e:
+            DESK.update(error="Couldn't check for Evo OS updates: " + str(e)[:150])
+        _upd_save()
+    except Fail as e:
+        UPD.update(state="error", error=str(e))
+    except Exception as e:
+        UPD.update(state="error", error="Checking failed: " + str(e)[:200])
+
+
+def _upd_install():
+    total = max(1, len(UPD["available"]))
+    UPD.update(state="installing", step="Downloading updates", pct=1, error="")
+    try:
+        rc, out = _apt(["apt-get", "-q", "-o", "DPkg::Lock::Timeout=600", "update"], timeout=900)
+        if rc:
+            raise Fail("Couldn't reach the update servers. Check your network connection.")
+        total = max(1, len(_list_upgrades()))
+        proc = subprocess.Popen(["apt-get", "-y", "-q"] + APT_OPTS + ["full-upgrade"], stdout=subprocess.PIPE,
+                                stderr=subprocess.STDOUT, text=True, env=APT_ENV)
+        done, tail = 0, []
+        for line in proc.stdout:
+            tail = (tail + [line.strip()])[-15:]
+            if line.startswith("Get:"):
+                UPD.update(step="Downloading updates", pct=min(30, UPD["pct"] + 1))
+            elif line.startswith("Unpacking ") or line.startswith("Setting up "):
+                done += 1
+                UPD.update(step="Installing updates", pct=30 + min(65, done * 65 // (2 * total)))
+            elif "update-initramfs" in line or "Generating" in line:
+                UPD["step"] = "Preparing the new system start files"
+        if proc.wait():
+            raise Fail("Installing updates failed: " + " ".join(tail[-2:])[:200])
+        UPD.update(step="Tidying up", pct=97)
+        _apt(["apt-get", "-y", "-q"] + APT_OPTS + ["autoremove", "--purge"])
+        _apt(["apt-get", "-q", "clean"])
+        UPD["installed_count"] = total
+        UPD["available"] = []
+        UPD["last_install"] = UPD["last_check"] = int(time.time() * 1000)
+        UPD.update(state="idle", step="", pct=100)
+        _upd_save()
+        os.sync()
+    except Fail as e:
+        UPD.update(state="error", error=str(e))
+    except Exception as e:
+        UPD.update(state="error", error="Install failed: " + str(e)[:200])
+
+
+def updates_state():
+    last_auto = 0
+    try:
+        last_auto = int(os.path.getmtime("/var/log/unattended-upgrades/unattended-upgrades.log") * 1000)
+    except Exception:
+        pass
+    return dict(UPD, installed=installed_system(), auto=auto_updates(), restart=restart_needed(),
+                last_auto=last_auto, system="Debian " + (open("/etc/debian_version").read().strip()
+                                                         if os.path.exists("/etc/debian_version") else ""),
+                kernel=os.uname().release, desktop=desktop_state())
+
+
+def api_updates(b):
+    if not installed_system():
+        raise Fail("Updates are available once Evo OS is installed on this PC.")
+    act = b.get("action")
+    if act == "auto":
+        set_auto_updates(bool(b.get("on")))
+        return updates_state()
+    if act == "restart":
+        return api_reboot(b)
+    if act in ("desktop_install", "desktop_rollback"):
+        api_desktop(act)
+        return updates_state()
+    if UPD["state"] in ("checking", "installing"):
+        raise Fail("Evo Update is already busy.")
+    if act == "check":
+        threading.Thread(target=_upd_check, daemon=True).start()
+    elif act == "install":
+        threading.Thread(target=_upd_install, daemon=True).start()
+    else:
+        raise Fail("Unknown action.")
+    time.sleep(0.2)
+    return updates_state()
+
+
+_upd_load()
+
+
+FAILS = {"n": 0}
+
+
+def api_unlock(b):
+    if not has_password():
+        return {"ok": True}
+    if FAILS["n"] >= 5:
+        time.sleep(min(30, FAILS["n"]))
+    ok = check_password(str(b.get("password", "")))
+    FAILS["n"] = 0 if ok else FAILS["n"] + 1
+    if not ok:
+        time.sleep(1)
+        raise Fail("That password is incorrect.")
+    return {"ok": True}
+
+
+SETUP_API = {"network": api_network, "time": api_time, "account": api_account,
+             "install": api_install, "finish": api_finish, "reboot": api_reboot}
+
+
+class H(BaseHTTPRequestHandler):
+    server_version = "evo-setupd"
+
+    def log_message(self, *a):
+        pass
+
+    def send(self, code, body, ctype="application/json", extra=None):
+        data = body if isinstance(body, bytes) else json.dumps(body).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        for k, v in (extra or {}).items():
+            self.send_header(k, v)
+        self.end_headers()
+        self.wfile.write(data)
+
+    def trusted(self):
+        host = (self.headers.get("Host") or "").split(":")[0]
+        return self.headers.get("X-Evo") == "1" and host in ("127.0.0.1", "localhost")
+
+    def do_GET(self):
+        path = unquote(urlparse(self.path).path)
+        if path.startswith("/api/"):
+            if not self.trusted():
+                return self.send(403, {"error": "forbidden"})
+            if path == "/api/state":
+                return self.send(200, state())
+            if path == "/api/install":
+                return self.send(200, INSTALL)
+            if path == "/api/updates":
+                return self.send(200, updates_state())
+            return self.send(404, {"error": "not found"})
+        done = os.path.exists(DONE)
+        if path in ("/", "/index.html"):
+            if not done:
+                return self.send(302, b"", "text/plain", {"Location": "/setup/"})
+            return self.serve(web_root() + "/index.html", inject=True)
+        if path in ("/setup", "/setup/"):
+            if done:
+                return self.send(302, b"", "text/plain", {"Location": "/"})
+            return self.serve(SETUP + "/index.html")
+        return self.serve(os.path.join(web_root(), path.lstrip("/")))
+
+    def serve(self, fp, inject=False):
+        fp = os.path.realpath(fp)
+        root = web_root()
+        if not (fp.startswith(root + "/") or fp.startswith(SETUP + "/")) or not os.path.isfile(fp):
+            return self.send(404, b"Not found", "text/plain")
+        with open(fp, "rb") as f:
+            data = f.read()
+        if inject:
+            info = {"name": conf().get("name", ""), "pw": has_password(), "host": socket.gethostname(),
+                    "installed": installed_system(), "version": desktop_version()}
+            tag = ("<script>window.EVO_NATIVE=" + json.dumps(info).replace("<", "\\u003c") + "</script>").encode()
+            data = data.replace(b"<head>", b"<head>" + tag, 1)
+        ctype = mimetypes.guess_type(fp)[0] or "application/octet-stream"
+        if ctype.startswith("text/") or ctype.endswith("javascript"):
+            ctype += "; charset=utf-8"
+        self.send(200, data, ctype)
+
+    def do_POST(self):
+        path = urlparse(self.path).path
+        if not self.trusted() or "application/json" not in (self.headers.get("Content-Type") or ""):
+            return self.send(403, {"error": "forbidden"})
+        try:
+            n = min(int(self.headers.get("Content-Length") or 0), 65536)
+            body = json.loads(self.rfile.read(n) or b"{}")
+        except Exception:
+            return self.send(400, {"error": "Bad request"})
+        name = path.rsplit("/", 1)[-1]
+        try:
+            if path == "/api/unlock":
+                return self.send(200, api_unlock(body))
+            if path == "/api/updates":
+                if not os.path.exists(DONE):
+                    return self.send(403, {"error": "Finish setup first."})
+                return self.send(200, api_updates(body))
+            if name in SETUP_API and path == "/api/" + name:
+                if os.path.exists(DONE) and name != "reboot":
+                    return self.send(403, {"error": "Setup is already complete."})
+                res = SETUP_API[name](body)
+                os.sync()   # settle every change on disk straight away
+                return self.send(200, res)
+            return self.send(404, {"error": "not found"})
+        except Fail as e:
+            return self.send(400, {"error": str(e)})
+        except Exception as e:
+            return self.send(500, {"error": "Something went wrong: " + str(e)[:200]})
+
+    def do_OPTIONS(self):
+        self.send(403, {"error": "forbidden"})
+
+
+if __name__ == "__main__":
+    ThreadingHTTPServer(("127.0.0.1", PORT), H).serve_forever()

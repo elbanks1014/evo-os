@@ -1,0 +1,9 @@
+# Built ISO: too big for git (GitHub limit is 100 MB); rebuild with iso/build/build.sh
+*.iso
+# Signed release files live in GitHub releases, not in git
+iso/build/dist/
+__pycache__/
+*.pyc
+*.bak*.html
+# Never commit the release signing key
+*.pem

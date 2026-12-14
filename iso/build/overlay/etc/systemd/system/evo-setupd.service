@@ -1,0 +1,12 @@
+[Unit]
+Description=Evo OS setup and local web service
+After=NetworkManager.service systemd-timedated.service
+Wants=NetworkManager.service
+
+[Service]
+ExecStart=/usr/bin/python3 /usr/local/lib/evo/evo-setupd
+Restart=always
+RestartSec=1
+
+[Install]
+WantedBy=multi-user.target

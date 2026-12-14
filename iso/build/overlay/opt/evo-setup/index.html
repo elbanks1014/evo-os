@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Evo Setup</title>
+<link href="/fonts/fonts.css" rel="stylesheet">
+<style>
+:root{--ac:#9a00ff;--cy:#00e5ff;--bg:#05091b;--card:rgba(20,24,44,.82);--line:rgba(255,255,255,.12);--mut:#a9b0c8;--err:#ff6b7a;--ok:#5be3b0}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:#f2f4f8;font:15px/1.5 "Exo 2",system-ui,sans-serif}
+body{display:grid;place-items:center;background:url(/assets/wp/m/13.jpg) center/cover fixed;overflow:hidden}
+body::before{content:"";position:fixed;inset:0;background:linear-gradient(160deg,rgba(5,9,27,.55),rgba(5,9,27,.85))}
+.card{position:relative;width:min(760px,92vw);min-height:min(560px,88vh);max-height:94vh;display:grid;grid-template-columns:220px 1fr;background:var(--card);backdrop-filter:blur(22px);border:1px solid var(--line);border-radius:18px;overflow:hidden;box-shadow:0 30px 80px rgba(0,0,0,.5)}
+aside{padding:28px 18px;background:rgba(5,9,27,.45);border-right:1px solid var(--line);display:flex;flex-direction:column;gap:6px}
+aside img{width:64px;height:64px;margin:0 0 6px 6px}
+aside h1{margin:0 6px 16px;font:700 18px/1.2 Orbitron,sans-serif;letter-spacing:.04em}
+.st{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:9px;color:var(--mut);font-size:14px}
+.st i{width:22px;height:22px;border-radius:50%;border:2px solid var(--line);display:grid;place-items:center;font-style:normal;font-size:11px;flex:none}
+.st.on{background:rgba(154,0,255,.18);color:#fff}.st.on i{border-color:var(--ac);background:var(--ac)}
+.st.ok i{border-color:var(--ok);color:var(--ok)}
+main{padding:34px 36px 26px;display:flex;flex-direction:column;min-height:0;overflow:auto}
+h2{margin:0 0 6px;font:700 26px/1.2 Orbitron,sans-serif}
+p.sub{margin:0 0 22px;color:var(--mut)}
+label{display:block;font-size:13px;color:var(--mut);margin:14px 0 6px;font-weight:600}
+input,select{width:100%;padding:11px 13px;border-radius:9px;border:1px solid var(--line);background:rgba(5,9,27,.6);color:#fff;font:inherit;outline:none}
+input:focus,select:focus{border-color:var(--cy);box-shadow:0 0 0 3px rgba(0,229,255,.18)}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.opt{display:flex;gap:12px;align-items:flex-start;padding:14px;border:1px solid var(--line);border-radius:11px;margin-bottom:10px;cursor:pointer;background:rgba(5,9,27,.35)}
+.opt:hover{border-color:rgba(255,255,255,.3)}.opt.sel{border-color:var(--ac);background:rgba(154,0,255,.14)}
+.opt input{width:auto;margin-top:4px;accent-color:var(--ac)}.opt b{display:block}.opt small{color:var(--mut)}
+.seg{display:inline-flex;background:rgba(5,9,27,.6);border:1px solid var(--line);border-radius:10px;padding:3px;gap:3px}
+.seg button{padding:8px 14px;border-radius:8px;border:0;background:none;color:var(--mut);font:inherit;cursor:pointer}
+.seg button.on{background:var(--ac);color:#fff}
+.tog{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 14px;border:1px solid var(--line);border-radius:11px;margin-top:14px}
+.tog input{width:44px;height:24px;appearance:none;border-radius:12px;background:#3a3e4c;position:relative;cursor:pointer;flex:none;padding:0;border:0}
+.tog input::after{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:#fff;transition:left .15s}
+.tog input:checked{background:var(--ac)}.tog input:checked::after{left:23px}
+.foot{margin-top:auto;padding-top:22px;display:flex;align-items:center;gap:10px}
+.msg{flex:1;font-size:14px;min-height:20px}.msg.err{color:var(--err)}.msg.ok{color:var(--ok)}
+button.b{padding:11px 22px;border-radius:10px;border:1px solid var(--line);background:rgba(255,255,255,.06);color:#fff;font:600 15px "Exo 2",sans-serif;cursor:pointer}
+button.b.p{background:linear-gradient(135deg,var(--ac),#5b2bff);border-color:transparent}
+button.b:disabled{opacity:.5;cursor:default}
+.nic{padding:12px 14px;border:1px solid var(--line);border-radius:11px;margin-bottom:10px;background:rgba(5,9,27,.35)}
+.nic b{font-weight:600}.nic small{display:block;color:var(--mut)}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;background:#777}.dot.up{background:var(--ok)}
+.big{font:700 44px/1 Orbitron,sans-serif;margin:8px 0 2px}
+.spin{width:26px;height:26px;border:3px solid rgba(255,255,255,.2);border-top-color:var(--cy);border-radius:50%;animation:s 1s linear infinite;display:inline-block;vertical-align:middle}
+@keyframes s{to{transform:rotate(360deg)}}
+.warn{padding:12px 14px;border-radius:10px;background:rgba(255,107,122,.12);border:1px solid rgba(255,107,122,.35);font-size:14px;margin:10px 0}
+@media(max-width:640px){.card{grid-template-columns:1fr}aside{display:none}}
+</style>
+</head>
+<body>
+<div class="card">
+  <aside><img src="/assets/logo1.png" alt=""><h1>Evo Setup</h1><div id="steps"></div></aside>
+  <main id="main"><div class="spin"></div></main>
+</div>
+<script>
+const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
+const api=async(path,body)=>{const r=await fetch('/api/'+path,{method:body?'POST':'GET',headers:{'X-Evo':'1','Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});
+  const j=await r.json().catch(()=>({error:'No answer from Evo OS'}));if(!r.ok)throw new Error(j.error||'Something went wrong');return j};
+let S=null,step=0;
+const STEPS=[['welcome','Welcome'],['storage','Install'],['network','Network'],['time','Date & time'],['account','Account'],['done','Finish']];
+const active=()=>STEPS.filter(([k])=>k!=='storage'||(S.live&&S.disks.length));
+function nav(){const a=active();$('#steps').innerHTML=a.map(([k,t],i)=>`<div class="st ${i===step?'on':i<step?'ok':''}"><i>${i<step?'✓':i+1}</i>${t}</div>`).join('')}
+function page(h,{next='Next',back=true,onNext,skip}={}){
+  $('#main').innerHTML=h+`<div class="foot"><div class="msg" id="msg"></div>${skip?`<button class="b" id="skip">${skip}</button>`:''}${back&&step>0?'<button class="b" id="back">Back</button>':''}<button class="b p" id="next">${next}</button></div>`;
+  nav();$('#back')&&($('#back').onclick=()=>go(step-1));$('#skip')&&($('#skip').onclick=()=>go(step+1));
+  $('#next').onclick=async()=>{const m=$('#msg'),b=$('#next');m.className='msg';m.innerHTML='<span class="spin" style="width:18px;height:18px"></span>';b.disabled=true;
+    try{if(onNext)await onNext();m.textContent='';go(step+1)}catch(e){m.className='msg err';m.textContent=e.message}finally{b.disabled=false}};
+  const f=$('#main input:not([type=radio]):not([type=checkbox])');f&&f.focus()}
+function go(i){step=Math.max(0,Math.min(i,active().length-1));render()}
+const gb=n=>(n/1024**3).toFixed(n>=10*1024**3?0:1)+' GB';
+
+function render(){const k=active()[step][0];({welcome,storage,network,time:dtime,account,done:finish})[k]()}
+
+function welcome(){page(`<h2>Welcome to Evo OS</h2><p class="sub">Let's get your PC ready. This takes about a minute.</p>
+  <div class="big">Evo OS</div><p style="color:var(--mut);letter-spacing:.2em;font-size:13px;margin:0 0 18px">GENESIS · EVOLVE BEYOND LIMITS</p>
+  <p>You'll set up:</p><ul style="color:var(--mut);margin-top:0">${S.live&&S.disks.length?'<li>Installing Evo OS on this PC</li>':''}<li>Your network</li><li>Date, time and time zone</li><li>Your account password</li></ul>
+  ${S.live&&!S.disks.length?'<div class="warn">No empty disk was found, so Evo OS is running as a live test and nothing is saved. To install it, add an empty disk of at least 8 GB to this VM and restart.</div>':''}`,{next:'Get started',back:false})}
+
+function storage(){let mode='install';
+  page(`<h2>Install Evo OS</h2><p class="sub">Install Evo OS on this PC so it starts from its own disk, without the ISO.</p>
+  <div class="opt sel" data-m="install"><input type="radio" name="m" checked><div><b>Install Evo OS on this disk</b><small>Evo OS, your settings and files live on the disk. Takes a few minutes.</small>
+   <select id="dsk" style="margin-top:10px">${S.disks.map(d=>`<option value="${esc(d.dev)}">${esc(d.dev)} · ${gb(d.size)}${d.model?' · '+esc(d.model):''}</option>`).join('')}</select></div></div>
+  <div class="opt" data-m="live"><input type="radio" name="m"><div><b>Just try Evo OS</b><small>Nothing is installed or saved. Everything resets when it restarts.</small></div></div>
+  <div class="warn" id="wipe">Everything on the chosen disk will be erased. It's empty now, so nothing is lost.</div>`,
+  {next:'Install',onNext:async()=>{if(mode==='live')return;const dev=$('#dsk').value;
+    if(S.disks.find(d=>d.dev===dev).size<6*1024**3)throw new Error('Choose a disk of at least 8 GB.');
+    await api('install',{dev});await installing();throw new Error('installed')}});
+  document.querySelectorAll('.opt').forEach(o=>o.onclick=e=>{mode=o.dataset.m;document.querySelectorAll('.opt').forEach(x=>{x.classList.toggle('sel',x===o);x.querySelector('input').checked=x===o});
+    $('#wipe').style.display=mode==='install'?'':'none';$('#next').textContent=mode==='install'?'Install':'Next'})}
+async function installing(){
+  $('#main').innerHTML=`<h2>Installing Evo OS</h2><p class="sub">Please keep this PC on. This takes a few minutes.</p>
+   <div style="height:10px;border-radius:6px;background:rgba(255,255,255,.1);overflow:hidden;margin:26px 0 10px"><div id="bar" style="height:100%;width:2%;background:linear-gradient(90deg,var(--ac),var(--cy));transition:width .4s"></div></div>
+   <div style="display:flex;justify-content:space-between;color:var(--mut)"><span id="stp">Starting</span><span id="pc">0%</span></div>`;
+  for(;;){await new Promise(r=>setTimeout(r,1000));let st;try{st=await api('install')}catch(e){continue}
+    $('#bar').style.width=st.pct+'%';$('#pc').textContent=st.pct+'%';$('#stp').textContent=st.step;
+    if(st.state==='error'){$('#main').innerHTML=`<h2>Install didn't finish</h2><div class="warn">${esc(st.error)}</div><p class="sub">You can keep trying Evo OS live, or restart and try again.</p><div class="foot"><div class="msg"></div><button class="b" id="tl">Keep trying it live</button><button class="b p" id="rb">Restart</button></div>`;
+      $('#tl').onclick=()=>{S.disks=[];go(1)};$('#rb').onclick=()=>api('reboot',{}).catch(()=>{});return}
+    if(st.state==='done')break}
+  $('#main').innerHTML=`<h2>Evo OS is installed</h2><p class="sub">One last thing before it starts from its own disk.</p>
+   <div class="nic"><b>Remove the ISO</b><small>In Proxmox, open this VM's Hardware, double-click the CD/DVD Drive and choose "Do not use any media". Then restart.</small></div>
+   <p style="color:var(--mut)">After restarting, Evo Setup continues with your network, date &amp; time and account.</p>
+   <div class="foot"><div class="msg"></div><button class="b p" id="rb">Restart now</button></div>`;
+  $('#rb').onclick=()=>{$('#main').innerHTML='<h2>Restarting…</h2><div class="spin"></div>';api('reboot',{}).catch(()=>{})}}
+
+function network(){const ifs=S.interfaces;let sel=ifs[0],mode=sel&&sel.method==='manual'?'static':'dhcp';
+  const list=ifs.length?ifs.map(i=>`<div class="nic"><b><span class="dot ${/^connected/.test(i.state)?'up':''}"></span>${esc(i.dev)}</b> <span style="color:var(--mut)">${i.type==='wifi'?'Wi-Fi':'Ethernet'}</span><small>${/^connected/.test(i.state)?'Connected'+(i.ip?' · '+esc(i.ip):''):esc(i.state)}</small></div>`).join(''):'<div class="warn">No network adapter was found. Add one to this VM in Proxmox (Hardware › Add › Network Device).</div>';
+  const wifi=sel&&sel.type==='wifi';
+  page(`<h2>Network</h2><p class="sub">${ifs.some(i=>/^connected/.test(i.state))?'You\'re connected. Change it here if you need a fixed address.':'Connect Evo OS to your network.'}</p>${list}
+   ${sel?`<label>Adapter</label><select id="nic">${ifs.map(i=>`<option ${i===sel?'selected':''}>${esc(i.dev)}</option>`).join('')}</select>
+   ${wifi?`<label>Wi-Fi network</label><select id="ssid">${S.wifi.map(w=>`<option value="${esc(w.ssid)}">${esc(w.ssid)} · ${w.signal}%${w.secure?' · secured':''}</option>`).join('')}</select><label>Password</label><input id="wpw" type="password">`
+   :`<label>IP settings</label><div class="seg" id="mode"><button data-v="dhcp">Automatic (DHCP)</button><button data-v="static">Manual</button></div>
+    <div id="st" style="display:none"><div class="row"><div><label>IP address</label><input id="ip" placeholder="192.168.1.50/24"></div><div><label>Gateway</label><input id="gw" placeholder="192.168.1.1"></div></div><label>DNS servers</label><input id="dns" placeholder="1.1.1.1, 8.8.8.8"></div>`}`:''}`,
+   {skip:'Skip',onNext:async()=>{if(!sel)return;const dev=$('#nic').value;
+     const r=wifi?await api('network',{dev,ssid:$('#ssid').value,password:$('#wpw').value}):(mode==='dhcp'&&sel.method!=='manual'&&/^connected/.test(sel.state))?null:await api('network',{dev,mode,ip:$('#ip')?.value,gateway:$('#gw')?.value,dns:$('#dns')?.value});
+     S=await api('state')}});
+  const seg=$('#mode');if(seg){const set=v=>{mode=v;seg.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.dataset.v===v));$('#st').style.display=v==='static'?'':'none'};
+    seg.querySelectorAll('button').forEach(b=>b.onclick=()=>set(b.dataset.v));set(mode);
+    if(sel.ip&&sel.method==='manual'){$('#ip').value=sel.ip;$('#gw').value=sel.gateway}}
+  $('#nic')&&($('#nic').onchange=e=>{sel=ifs.find(i=>i.dev===e.target.value);network()})}
+
+function dtime(){const guess=S.timezone!=='Etc/UTC'&&S.timezone!=='UTC'?S.timezone:(Intl.DateTimeFormat().resolvedOptions().timeZone||'America/New_York');
+  const tz=S.zones.includes(guess)?guess:(S.zones.includes('America/New_York')?'America/New_York':S.zones[0]);
+  const local=new Date(Date.now()-new Date().getTimezoneOffset()*6e4).toISOString().slice(0,16);
+  page(`<h2>Date &amp; time</h2><p class="sub">Choose your time zone. Evo OS can keep the clock right for you.</p>
+   <label>Time zone</label><input id="tzf" placeholder="Search, e.g. London or New York"><select id="tz" size="6" style="margin-top:8px">${S.zones.map(z=>`<option ${z===tz?'selected':''}>${esc(z)}</option>`).join('')}</select>
+   <div class="tog"><div><b>Set time automatically</b><br><small style="color:var(--mut)">Uses internet time servers.</small></div><input type="checkbox" id="ntp" ${S.ntp||true?'checked':''}></div>
+   <div id="man" style="display:none"><label>Date and time</label><input type="datetime-local" id="dt" value="${local}"></div>`,
+   {onNext:async()=>{const z=$('#tz').value;if(!z)throw new Error('Choose a time zone.');await api('time',{timezone:z,ntp:$('#ntp').checked,datetime:$('#dt').value})}});
+  const o=$('#tz').selectedOptions[0];o&&o.scrollIntoView({block:'center'});
+  $('#tzf').oninput=e=>{const q=e.target.value.toLowerCase().replace(/ /g,'_');[...$('#tz').options].forEach(x=>x.hidden=q&&!x.value.toLowerCase().includes(q));const f=[...$('#tz').options].find(x=>!x.hidden);if(f)f.selected=true};
+  $('#ntp').onchange=e=>$('#man').style.display=e.target.checked?'none':'';}
+
+function account(){page(`<h2>Your account</h2><p class="sub">This password unlocks Evo OS and protects the console.</p>
+  <div class="row"><div><label>Your name</label><input id="nm" value="${esc(S.name)}" placeholder="Evo user" maxlength="40"></div><div><label>Computer name</label><input id="hn" value="${esc(S.hostname)}" maxlength="63"></div></div>
+  <label>Password</label><input id="pw" type="password" autocomplete="new-password"><label>Confirm password</label><input id="pw2" type="password" autocomplete="new-password">`,
+  {onNext:async()=>{const pw=$('#pw').value;if(pw.length<4)throw new Error('Use a password with at least 4 characters.');if(pw!==$('#pw2').value)throw new Error('The passwords don\'t match.');
+    await api('account',{password:pw,name:$('#nm').value,hostname:$('#hn').value});S.name=$('#nm').value.trim();
+    try{localStorage.setItem('evo.evomem',JSON.stringify($('#nm').value.trim()?[{t:'My name is '+$('#nm').value.trim(),d:Date.now()}]:[]))}catch(e){}}})}
+
+function finish(){page(`<h2>You're all set</h2><p class="sub">Evo OS is ready${S.live?'':' and installed on this PC'}.</p>
+  <div class="big" style="font-size:34px">Welcome${S.name?', '+esc(S.name):''}</div><p style="color:var(--mut)">Unlock Evo OS with the password you just made.</p>`,
+  {next:'Start Evo OS',back:false,onNext:async()=>{await api('finish',{});location.replace('/');throw new Error('Starting…')}})}
+
+document.addEventListener('keydown',e=>{const n=$('#next');if(e.key==='Enter'&&n&&!n.disabled&&!e.target.matches('button,textarea')){e.preventDefault();n.click()}});
+(async()=>{for(let i=0;i<40;i++){try{S=await api('state');break}catch(e){await new Promise(r=>setTimeout(r,500))}}
+  if(!S){$('#main').innerHTML='<h2>Evo Setup</h2><p class="sub">The setup service isn\'t answering. Restart the PC and try again.</p>';return}
+  if(S.done)return location.replace('/');render()})();
+</script>
+</body>
+</html>

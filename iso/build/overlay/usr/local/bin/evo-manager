@@ -1,0 +1,590 @@
+#!/usr/bin/env python3
+"""Evo Manager: the window manager for Evo OS.
+
+A small reparenting X11 window manager with Evo-styled title bars.
+  - Fullscreen windows (the Evo OS desktop) cover the screen with no frame.
+  - Other windows get a title bar with maximise and close buttons.
+  - Drag a title bar to move; double-click it to maximise.
+  - Alt + left-drag moves a window, Alt + right-drag resizes it.
+  - Alt+Tab switches windows, Alt+F4 closes, Alt+F10 maximises, Alt+F11 toggles fullscreen.
+Supports the EWMH hints browsers use (fullscreen, maximise, active window, close).
+"""
+import os
+import signal
+import sys
+import time
+
+from Xlib import X, XK, Xatom, display, error
+from Xlib.protocol import event
+
+NAME = "Evo Manager"
+VERSION = "1.0"
+
+# Evo palette
+BG = 0x05091B          # Dark Void
+BAR = 0x1D1F27
+BAR_IDLE = 0x2A2D38
+ACCENT = 0x9A00FF      # Genesis purple
+ACCENT2 = 0x00E5FF     # Evo cyan
+TEXT = 0xF2F4F8
+MUTED = 0x9AA0B4
+CLOSE_RED = 0xE0303A
+
+TH = 30                # title bar height
+BTN = 46               # title bar button width
+MIN_W, MIN_H = 160, 80
+DOUBLE_CLICK = 0.35
+
+
+class Client:
+    def __init__(self, win, frame):
+        self.win = win
+        self.frame = frame
+        self.x = self.y = 0
+        self.w = self.h = 0
+        self.fullscreen = False
+        self.maxed = False
+        self.saved = None
+        self.title = ""
+        self.hover = None
+
+
+class EvoManager:
+    def __init__(self):
+        self.d = display.Display()
+        self.scr = self.d.screen()
+        self.root = self.scr.root
+        self.sw = self.scr.width_in_pixels
+        self.sh = self.scr.height_in_pixels
+        self.clients = {}       # client window id -> Client
+        self.frames = {}        # frame window id -> Client
+        self.order = []         # focus order, most recent last
+        self.focused = None
+        self.drag = None
+        self.last_click = (0, 0.0)
+        self.ignore_unmaps = {}
+
+        self.d.set_error_handler(lambda *a, **k: None)
+        catch = error.CatchError(error.BadAccess)
+        self.root.change_attributes(
+            event_mask=X.SubstructureRedirectMask | X.SubstructureNotifyMask
+            | X.PropertyChangeMask | X.StructureNotifyMask,
+            background_pixel=BG, onerror=catch)
+        self.d.sync()
+        if catch.get_error():
+            sys.exit("evo-manager: another window manager is already running")
+        self.root.clear_area()
+
+        a = self.atom
+        self.WM_PROTOCOLS = a("WM_PROTOCOLS")
+        self.WM_DELETE = a("WM_DELETE_WINDOW")
+        self.WM_TAKE_FOCUS = a("WM_TAKE_FOCUS")
+        self.UTF8 = a("UTF8_STRING")
+        self.NET_WM_NAME = a("_NET_WM_NAME")
+        self.NET_STATE = a("_NET_WM_STATE")
+        self.NET_FS = a("_NET_WM_STATE_FULLSCREEN")
+        self.NET_MAXV = a("_NET_WM_STATE_MAXIMIZED_VERT")
+        self.NET_MAXH = a("_NET_WM_STATE_MAXIMIZED_HORZ")
+        self.NET_ACTIVE = a("_NET_ACTIVE_WINDOW")
+        self.NET_CLOSE = a("_NET_CLOSE_WINDOW")
+        self.NET_LIST = a("_NET_CLIENT_LIST")
+        self.NET_TYPE = a("_NET_WM_WINDOW_TYPE")
+        self.NET_FRAME = a("_NET_FRAME_EXTENTS")
+        self.NO_FRAME_TYPES = {a("_NET_WM_WINDOW_TYPE_" + t) for t in
+                               ("DOCK", "SPLASH", "NOTIFICATION", "TOOLTIP",
+                                "POPUP_MENU", "DROPDOWN_MENU", "COMBO", "DND")}
+        supported = [self.NET_STATE, self.NET_FS, self.NET_MAXV, self.NET_MAXH,
+                     self.NET_ACTIVE, self.NET_CLOSE, self.NET_LIST, self.NET_TYPE,
+                     self.NET_WM_NAME, self.NET_FRAME, a("_NET_SUPPORTING_WM_CHECK")]
+        self.root.change_property(a("_NET_SUPPORTED"), Xatom.ATOM, 32, supported)
+
+        # identify ourselves to clients
+        self.check = self.root.create_window(-1, -1, 1, 1, 0, X.CopyFromParent)
+        for w in (self.root, self.check):
+            w.change_property(a("_NET_SUPPORTING_WM_CHECK"), Xatom.WINDOW, 32, [self.check.id])
+        self.check.change_property(self.NET_WM_NAME, self.UTF8, 8, NAME.encode())
+
+        self.font = None
+        for name in ("-misc-fixed-bold-r-normal--13-*-*-*-*-*-iso10646-1",
+                     "-misc-fixed-medium-r-normal--13-*-*-*-*-*-iso10646-1", "fixed"):
+            f = self.d.open_font(name)
+            try:
+                f.query()
+                self.font = f
+                break
+            except Exception:
+                continue
+        self.gc = self.root.create_gc(foreground=TEXT, background=BAR, line_width=2,
+                                      **({"font": self.font} if self.font else {}))
+
+        self.grab_keys()
+        for w in self.root.query_tree().children:
+            try:
+                attrs = w.get_attributes()
+            except Exception:
+                continue
+            if not attrs.override_redirect and attrs.map_state == X.IsViewable and w.id != self.check.id:
+                self.ignore_unmaps[w.id] = self.ignore_unmaps.get(w.id, 0) + 1
+                self.manage(w)
+        self.update_list()
+
+    # ---------- helpers
+    def atom(self, name):
+        return self.d.intern_atom(name)
+
+    def prop(self, win, atom, kind=X.AnyPropertyType):
+        try:
+            p = win.get_full_property(atom, kind)
+            return p.value if p else None
+        except Exception:
+            return None
+
+    def get_title(self, win):
+        v = self.prop(win, self.NET_WM_NAME, self.UTF8)
+        if v:
+            return v.decode("utf-8", "replace") if isinstance(v, bytes) else str(v)
+        v = self.prop(win, Xatom.WM_NAME)
+        if v:
+            return v.decode("latin-1", "replace") if isinstance(v, bytes) else str(v)
+        return ""
+
+    def protocols(self, win):
+        try:
+            return win.get_wm_protocols() or []
+        except Exception:
+            return []
+
+    def send_proto(self, win, atom):
+        ev = event.ClientMessage(window=win, client_type=self.WM_PROTOCOLS,
+                                 data=(32, [atom, X.CurrentTime, 0, 0, 0]))
+        win.send_event(ev, event_mask=0)
+
+    def grab_keys(self):
+        self.keys = {}
+        for sym, action in ((XK.XK_Tab, "cycle"), (XK.XK_F4, "close"),
+                            (XK.XK_F10, "max"), (XK.XK_F11, "fullscreen")):
+            code = self.d.keysym_to_keycode(sym)
+            self.keys[code] = action
+            for extra in (0, X.LockMask, X.Mod2Mask, X.LockMask | X.Mod2Mask):
+                self.root.grab_key(code, X.Mod1Mask | extra, True, X.GrabModeAsync, X.GrabModeAsync)
+
+    def update_list(self):
+        self.root.change_property(self.NET_LIST, Xatom.WINDOW, 32, [c.win.id for c in self.order])
+
+    def set_state(self, c):
+        st = []
+        if c.fullscreen:
+            st.append(self.NET_FS)
+        if c.maxed:
+            st += [self.NET_MAXV, self.NET_MAXH]
+        c.win.change_property(self.NET_STATE, Xatom.ATOM, 32, st)
+        top = 0 if c.fullscreen else TH
+        c.win.change_property(self.NET_FRAME, Xatom.CARDINAL, 32, [0, 0, top, 0])
+
+    # ---------- managing windows
+    def manage(self, win):
+        if win.id in self.clients:
+            return
+        try:
+            attrs = win.get_attributes()
+            geom = win.get_geometry()
+        except Exception:
+            return
+        if attrs.override_redirect:
+            win.map()
+            return
+        types = set(self.prop(win, self.NET_TYPE, Xatom.ATOM) or [])
+        if types & self.NO_FRAME_TYPES:
+            win.map()
+            return
+
+        w = max(MIN_W, min(geom.width, self.sw))
+        h = max(MIN_H, min(geom.height, self.sh - TH))
+        x, y = geom.x, geom.y
+        transient = None
+        try:
+            t = win.get_wm_transient_for()
+            transient = self.clients.get(t.id) if t else None
+        except Exception:
+            pass
+        if transient:
+            x = transient.x + (transient.w - w) // 2
+            y = transient.y + (transient.h - h) // 2
+        elif x <= 0 and y <= 0:
+            x, y = (self.sw - w) // 2, (self.sh - h - TH) // 2
+        x = max(0, min(x, self.sw - w))
+        y = max(0, min(y, self.sh - h - TH))
+
+        frame = self.root.create_window(
+            x, y, w, h + TH, 0, self.scr.root_depth, X.InputOutput, X.CopyFromParent,
+            background_pixel=BAR,
+            event_mask=X.ExposureMask | X.ButtonPressMask | X.ButtonReleaseMask
+            | X.PointerMotionMask | X.SubstructureRedirectMask | X.SubstructureNotifyMask
+            | X.LeaveWindowMask)
+        c = Client(win, frame)
+        c.x, c.y, c.w, c.h = x, y, w, h
+        c.title = self.get_title(win)
+        state = set(self.prop(win, self.NET_STATE, Xatom.ATOM) or [])
+        c.fullscreen = self.NET_FS in state
+        c.maxed = self.NET_MAXV in state and self.NET_MAXH in state
+
+        win.change_save_set(X.SetModeInsert)
+        win.change_attributes(event_mask=X.PropertyChangeMask | X.FocusChangeMask)
+        win.configure(border_width=0)
+        win.reparent(frame, 0, TH)
+        for b in (1, 3):
+            win.grab_button(b, X.AnyModifier, False,
+                            X.ButtonPressMask | X.ButtonReleaseMask | X.ButtonMotionMask,
+                            X.GrabModeSync, X.GrabModeAsync, X.NONE, X.NONE)
+        self.clients[win.id] = c
+        self.frames[frame.id] = c
+        self.order.append(c)
+        if c.maxed:
+            c.saved = (x, y, w, h)
+        self.layout(c)
+        win.map()
+        frame.map()
+        self.focus(c)
+        self.update_list()
+
+    def unmanage(self, c, destroyed=False):
+        self.clients.pop(c.win.id, None)
+        self.frames.pop(c.frame.id, None)
+        if c in self.order:
+            self.order.remove(c)
+        if not destroyed:
+            try:
+                c.win.change_save_set(X.SetModeDelete)
+                c.win.reparent(self.root, c.x, c.y + TH)
+            except Exception:
+                pass
+        c.frame.destroy()
+        if self.focused is c:
+            self.focused = None
+            if self.order:
+                self.focus(self.order[-1])
+            else:
+                self.root.set_input_focus(X.PointerRoot, X.RevertToPointerRoot, X.CurrentTime)
+                self.root.change_property(self.NET_ACTIVE, Xatom.WINDOW, 32, [X.NONE])
+        self.update_list()
+
+    def layout(self, c):
+        if c.fullscreen:
+            fx, fy, fw, fh, cy = 0, 0, self.sw, self.sh, 0
+            cw, ch = self.sw, self.sh
+        else:
+            if c.maxed:
+                c.x, c.y, c.w, c.h = 0, 0, self.sw, self.sh - TH
+            fx, fy, fw, fh, cy = c.x, c.y, c.w, c.h + TH, TH
+            cw, ch = c.w, c.h
+        c.frame.configure(x=fx, y=fy, width=fw, height=fh)
+        c.win.configure(x=0, y=cy, width=cw, height=ch)
+        self.set_state(c)
+        # tell the client where it really is (ICCCM 4.1.5)
+        ev = event.ConfigureNotify(window=c.win, event=c.win, x=fx, y=fy + cy,
+                                   width=cw, height=ch, border_width=0,
+                                   above_sibling=X.NONE, override=False)
+        c.win.send_event(ev, event_mask=X.StructureNotifyMask)
+        self.draw(c)
+
+    # ---------- focus, close, states
+    def focus(self, c):
+        prev = self.focused
+        self.focused = c
+        if c in self.order:
+            self.order.remove(c)
+        self.order.append(c)
+        c.frame.configure(stack_mode=X.Above)
+        if self.WM_TAKE_FOCUS in self.protocols(c.win):
+            self.send_proto(c.win, self.WM_TAKE_FOCUS)
+        c.win.set_input_focus(X.RevertToPointerRoot, X.CurrentTime)
+        self.root.change_property(self.NET_ACTIVE, Xatom.WINDOW, 32, [c.win.id])
+        if prev and prev is not c and prev.win.id in self.clients:
+            self.draw(prev)
+        self.draw(c)
+
+    def close(self, c):
+        if self.WM_DELETE in self.protocols(c.win):
+            self.send_proto(c.win, self.WM_DELETE)
+        else:
+            c.win.kill_client()
+
+    def toggle_max(self, c):
+        if c.fullscreen:
+            return
+        if c.maxed:
+            c.maxed = False
+            if c.saved:
+                c.x, c.y, c.w, c.h = c.saved
+        else:
+            c.saved = (c.x, c.y, c.w, c.h)
+            c.maxed = True
+        self.layout(c)
+
+    def set_fullscreen(self, c, on):
+        if on == c.fullscreen:
+            return
+        c.fullscreen = on
+        self.layout(c)
+        if on:
+            c.frame.configure(stack_mode=X.Above)
+
+    # ---------- drawing
+    def draw(self, c):
+        if c.fullscreen:
+            return
+        active = c is self.focused
+        f, g, w = c.frame, self.gc, c.w
+        g.change(foreground=BAR if active else BAR_IDLE)
+        f.fill_rectangle(g, 0, 0, w, TH)
+        if active:
+            g.change(foreground=ACCENT)
+            f.fill_rectangle(g, 0, TH - 2, w // 2, 2)
+            g.change(foreground=ACCENT2)
+            f.fill_rectangle(g, w // 2, TH - 2, w - w // 2, 2)
+        # Evo mark
+        g.change(foreground=ACCENT)
+        f.fill_poly(g, X.Convex, X.CoordModeOrigin, [(12, 10), (24, 10), (21, 14), (9, 14)])
+        g.change(foreground=ACCENT2)
+        f.fill_poly(g, X.Convex, X.CoordModeOrigin, [(10, 17), (22, 17), (19, 21), (7, 21)])
+        # buttons
+        for i, kind in enumerate(("close", "max")):
+            bx = w - BTN * (i + 1)
+            if c.hover == kind:
+                g.change(foreground=CLOSE_RED if kind == "close" else 0x3A3E4C)
+                f.fill_rectangle(g, bx, 0, BTN, TH - (2 if active else 0))
+            g.change(foreground=TEXT if active or c.hover == kind else MUTED, line_width=1)
+            cx, cy = bx + BTN // 2, TH // 2 - 1
+            if kind == "close":
+                f.poly_segment(g, [(cx - 5, cy - 5, cx + 5, cy + 5), (cx - 5, cy + 5, cx + 5, cy - 5)])
+            elif c.maxed:
+                f.rectangle(g, cx - 3, cy - 6, 8, 8)
+                g.change(foreground=BAR if active else BAR_IDLE)
+                f.fill_rectangle(g, cx - 6, cy - 3, 9, 9)
+                g.change(foreground=TEXT if active else MUTED)
+                f.rectangle(g, cx - 6, cy - 3, 8, 8)
+            else:
+                f.rectangle(g, cx - 5, cy - 5, 10, 10)
+        # title
+        if self.font:
+            room = max(0, (w - 2 * BTN - 44) // 7)
+            t = c.title if len(c.title) <= room else c.title[: max(0, room - 1)] + "~"
+            g.change(foreground=TEXT if active else MUTED, background=BAR if active else BAR_IDLE)
+            try:
+                f.draw_text(g, 34, 19, t.encode("latin-1", "replace").decode("latin-1"))
+            except Exception:
+                pass
+
+    def button_at(self, c, x, y):
+        if y >= TH or c.fullscreen:
+            return None
+        if x >= c.w - BTN:
+            return "close"
+        if x >= c.w - 2 * BTN:
+            return "max"
+        return "title"
+
+    # ---------- event handlers
+    def on_map_request(self, e):
+        self.manage(e.window)
+
+    def on_configure_request(self, e):
+        c = self.clients.get(e.window.id)
+        m = e.value_mask
+        if c:
+            if not (c.fullscreen or c.maxed):
+                if m & X.CWWidth:
+                    c.w = max(MIN_W, min(e.width, self.sw))
+                if m & X.CWHeight:
+                    c.h = max(MIN_H, min(e.height, self.sh - TH))
+                if m & X.CWX:
+                    c.x = e.x
+                if m & X.CWY:
+                    c.y = max(0, e.y - TH)
+            self.layout(c)
+            return
+        kw = {}
+        for flag, key in ((X.CWX, "x"), (X.CWY, "y"), (X.CWWidth, "width"),
+                          (X.CWHeight, "height"), (X.CWBorderWidth, "border_width")):
+            if m & flag:
+                kw[key] = getattr(e, key)
+        if m & X.CWStackMode:
+            kw["stack_mode"] = e.stack_mode
+        if kw:
+            e.window.configure(**kw)
+
+    def on_unmap(self, e):
+        c = self.clients.get(e.window.id)
+        if not c:
+            return
+        n = self.ignore_unmaps.get(e.window.id, 0)
+        if n:
+            self.ignore_unmaps[e.window.id] = n - 1
+            return
+        if e.event.id == c.frame.id:
+            self.unmanage(c)
+
+    def on_destroy(self, e):
+        c = self.clients.get(e.window.id)
+        if c:
+            self.unmanage(c, destroyed=True)
+
+    def on_property(self, e):
+        c = self.clients.get(e.window.id)
+        if c and e.atom in (Xatom.WM_NAME, self.NET_WM_NAME):
+            c.title = self.get_title(c.win)
+            self.draw(c)
+
+    def on_client_message(self, e):
+        c = self.clients.get(e.window.id)
+        data = e.data[1]
+        if e.client_type == self.NET_STATE and c:
+            action = data[0]   # 0 remove, 1 add, 2 toggle
+            props = set(data[1:3])
+            if self.NET_FS in props:
+                on = {0: False, 1: True}.get(action, not c.fullscreen)
+                self.set_fullscreen(c, on)
+            if props & {self.NET_MAXV, self.NET_MAXH}:
+                want = {0: False, 1: True}.get(action, not c.maxed)
+                if want != c.maxed:
+                    self.toggle_max(c)
+        elif e.client_type == self.NET_ACTIVE and c:
+            self.focus(c)
+        elif e.client_type == self.NET_CLOSE and c:
+            self.close(c)
+
+    def on_button_press(self, e):
+        c = self.frames.get(e.window.id)
+        if c:                                   # click on the title bar
+            self.focus(c)
+            part = self.button_at(c, e.event_x, e.event_y)
+            if part == "title":
+                now = time.time()
+                if self.last_click[0] == c.win.id and now - self.last_click[1] < DOUBLE_CLICK:
+                    self.toggle_max(c)
+                    self.last_click = (0, 0.0)
+                    return
+                self.last_click = (c.win.id, now)
+                if not c.maxed:
+                    self.drag = ("move", c, e.root_x, e.root_y, c.x, c.y, c.w, c.h)
+            elif part in ("close", "max"):
+                self.drag = ("button", c, part)
+            return
+        c = self.clients.get(e.window.id)
+        if not c:
+            return
+        if c is not self.focused:
+            self.focus(c)
+        if e.state & X.Mod1Mask and not c.fullscreen and not c.maxed:
+            mode = "move" if e.detail == 1 else "resize"
+            self.drag = (mode, c, e.root_x, e.root_y, c.x, c.y, c.w, c.h)
+            self.d.allow_events(X.AsyncPointer, e.time)
+        else:
+            self.d.allow_events(X.ReplayPointer, e.time)
+
+    def on_motion(self, e):
+        if self.drag and self.drag[0] in ("move", "resize"):
+            mode, c, rx, ry, x0, y0, w0, h0 = self.drag
+            dx, dy = e.root_x - rx, e.root_y - ry
+            if mode == "move":
+                c.x = max(-c.w + 60, min(x0 + dx, self.sw - 60))
+                c.y = max(0, min(y0 + dy, self.sh - TH))
+            else:
+                c.w = max(MIN_W, min(w0 + dx, self.sw))
+                c.h = max(MIN_H, min(h0 + dy, self.sh - TH))
+            if mode == "move":
+                c.frame.configure(x=c.x, y=c.y)
+            else:
+                self.layout(c)
+            return
+        c = self.frames.get(e.window.id)
+        if c:
+            part = self.button_at(c, e.event_x, e.event_y)
+            hover = part if part in ("close", "max") else None
+            if hover != c.hover:
+                c.hover = hover
+                self.draw(c)
+
+    def on_button_release(self, e):
+        d, self.drag = self.drag, None
+        if not d:
+            return
+        if d[0] == "button":
+            c, part = d[1], d[2]
+            if c.win.id in self.clients and self.button_at(c, e.event_x, e.event_y) == part \
+                    and e.window.id == c.frame.id:
+                self.close(c) if part == "close" else self.toggle_max(c)
+        elif d[0] == "move":
+            self.layout(d[1])
+
+    def on_leave(self, e):
+        c = self.frames.get(e.window.id)
+        if c and c.hover:
+            c.hover = None
+            self.draw(c)
+
+    def on_key(self, e):
+        action = self.keys.get(e.detail)
+        c = self.focused
+        if action == "cycle" and self.order:
+            nxt = self.order[0]           # least recently used comes forward
+            self.focus(nxt)
+        elif action == "close" and c:
+            self.close(c)
+        elif action == "max" and c:
+            self.toggle_max(c)
+        elif action == "fullscreen" and c:
+            self.set_fullscreen(c, not c.fullscreen)
+
+    def on_expose(self, e):
+        c = self.frames.get(e.window.id)
+        if c and e.count == 0:
+            self.draw(c)
+
+    def on_root_configure(self, e):
+        if e.window.id == self.root.id:
+            self.sw, self.sh = e.width, e.height
+            for c in self.order:
+                if c.fullscreen or c.maxed:
+                    self.layout(c)
+
+    def run(self):
+        handlers = {
+            X.MapRequest: self.on_map_request,
+            X.ConfigureRequest: self.on_configure_request,
+            X.UnmapNotify: self.on_unmap,
+            X.DestroyNotify: self.on_destroy,
+            X.PropertyNotify: self.on_property,
+            X.ClientMessage: self.on_client_message,
+            X.ButtonPress: self.on_button_press,
+            X.ButtonRelease: self.on_button_release,
+            X.MotionNotify: self.on_motion,
+            X.LeaveNotify: self.on_leave,
+            X.KeyPress: self.on_key,
+            X.Expose: self.on_expose,
+            X.ConfigureNotify: self.on_root_configure,
+        }
+        while True:
+            e = self.d.next_event()
+            h = handlers.get(e.type)
+            if h:
+                try:
+                    h(e)
+                except (error.BadWindow, error.BadDrawable, error.BadMatch):
+                    pass
+                except Exception as ex:  # keep the desktop alive whatever happens
+                    print("evo-manager:", type(ex).__name__, ex, file=sys.stderr)
+
+
+def main():
+    if len(sys.argv) > 1 and sys.argv[1] in ("-v", "--version"):
+        print(NAME, VERSION)
+        return
+    signal.signal(signal.SIGTERM, lambda *a: sys.exit(0))
+    if not os.environ.get("DISPLAY"):
+        sys.exit("evo-manager: DISPLAY is not set")
+    EvoManager().run()
+
+
+if __name__ == "__main__":
+    main()
