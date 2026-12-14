@@ -22,7 +22,7 @@ body{--tbh:52px}body.tbs{--tbh:40px}
 body.top #desk{top:var(--tbh);bottom:0}
 #wall{position:fixed;inset:0;background-size:cover;background-position:center;transition:background .4s;image-rendering:high-quality}
 #wall.live{animation:kb 48s ease-in-out infinite alternate;will-change:transform}
-#wall.live.sky{transform-origin:30% 40%}#wall.live.moon{transform-origin:70% 25%}#wall.live.blossom{transform-origin:45% 55%}#wall.live.dusk{transform-origin:40% 35%}
+#wall.live.sky{transform-origin:30% 40%}#wall.live.moon{transform-origin:70% 25%}#wall.live.blossom{transform-origin:45% 55%}#wall.live.dusk{transform-origin:40% 35%}#wall.live.orbit{transform-origin:50% 60%}
 @keyframes kb{from{transform:scale(1)}to{transform:scale(1.09) translate(-1%,.6%)}}
 #fx{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;display:none}#fx.on{display:block}
 .walls i.lv{position:absolute;top:5px;right:5px;font:700 9px/1 Orbitron,sans-serif;letter-spacing:.08em;color:#fff;background:linear-gradient(90deg,#ff00d4,#00abff);padding:3px 5px;border-radius:4px;font-style:normal}
@@ -390,6 +390,7 @@ body:has(.fly:not([hidden])) #toast{opacity:0;pointer-events:none}
 .walls i.lv{top:6px;right:6px;display:flex;align-items:center;gap:4px;font:600 10px/1 "Exo 2",sans-serif;letter-spacing:.04em;background:rgba(5,9,27,.72);border:1px solid rgba(255,255,255,.22);padding:3px 6px}
 .walls i.lv::before{content:"";width:6px;height:6px;border-radius:50%;background:#00e5ff;box-shadow:0 0 6px #00e5ff}
 .prev{border-radius:12px}
+.walls+.row{margin-top:12px}
 /* File Explorer and other app chrome */
 .ex nav{padding:10px 8px}.ex nav button{border-radius:8px;min-height:36px}.ex nav button.on{background:var(--ac-soft)}
 .crumb button svg{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
@@ -529,7 +530,12 @@ const WALLS=[
  {n:'Cosmic Evolution',img:'assets/wall-cosmic.jpg',t:'assets/t-wall-cosmic.jpg'},
  {n:'Neon Fusion',img:'assets/wall-fusion.jpg',t:'assets/t-wall-fusion.jpg'},
  {n:'Genesis Live',img:'assets/wp/13.jpg',t:'assets/wp/t13.jpg',live:'blossom'},
- {n:'Genesis',img:'assets/wp/13.jpg',t:'assets/wp/t13.jpg'}
+ {n:'Genesis',img:'assets/wp/13.jpg',t:'assets/wp/t13.jpg'},
+ /* Genesis Orbital collection. Add new wallpapers at the end: settings save the position in this list. */
+ {n:'Genesis Orbital',img:'assets/genesis-orbital.jpg',t:'assets/t-genesis-orbital.jpg',live:'orbit',orb:1},
+ {n:'Cosmic Infinity',img:'assets/cosmic-infinity.jpg',t:'assets/t-cosmic-infinity.jpg',live:'orbit',orb:1},
+ {n:'New Horizon',img:'assets/new-horizon.jpg',t:'assets/t-new-horizon.jpg',live:'orbit',orb:1},
+ {n:'Infinite Evolution',img:'assets/infinite-evolution.jpg',t:'assets/t-infinite-evolution.jpg',live:'orbit',orb:1}
 ].map(x=>Object.defineProperty(x,'v',{get(){return x.img?`url(${sized(x.img)})`:wp(x)}}));
 const RM=matchMedia('(prefers-reduced-motion:reduce)').matches;
 /* Live wallpaper particles, drawn over the HD still */
@@ -541,17 +547,20 @@ const FX=(()=>{const cv=$('#fx'),g=cv.getContext('2d');let mode=null,P=[],raf=0,
   sky:{n:80,mk:()=>({k:'mote',x:R(0,W),y:R(0,H),r:R(.8,2.6),ph:R(0,7),vx:R(-4,10),vy:R(-14,-4),c:Math.random()<.6?'255,250,225':'190,225,255'})},
   blossom:{n:70,mk:i=>i<48?{k:'petal',x:R(0,W),y:R(-H,H),r:R(4,8),a:R(0,7),va:R(-1.5,1.5),ph:R(0,7),vx:R(8,26),vy:R(18,40),c:['255,120,200','255,170,225','240,90,180'][i%3]}:{k:'fly',x:R(0,W),y:R(H*.3,H),r:R(1,2.2),ph:R(0,7),vx:R(-6,6),vy:R(-5,-1),c:'255,200,255'}},
   dusk:{n:75,mk:()=>({k:'ember',x:R(0,W),y:R(H*.3,H),r:R(.8,2.4),ph:R(0,7),vx:R(-6,12),vy:R(-16,-5),c:Math.random()<.7?'255,190,110':'255,140,200'})}};
+ T.orbit={n:110,mk:i=>i<60?{k:'star',x:R(0,W),y:R(0,H*.5),r:R(.4,1.5),ph:R(0,7),sp:R(.6,2)}:{k:'orb',a:R(0,7),sp:R(.05,.16),e:R(.9,1.12),r:R(1,2.6),ph:R(0,7),c:['110,220,255','90,150,255','190,120,255'][i%3]}};
  const glow=(x,y,r,c,a)=>{const q=g.createRadialGradient(x,y,0,x,y,r*4);q.addColorStop(0,`rgba(${c},${a})`);q.addColorStop(.3,`rgba(${c},${a*.45})`);q.addColorStop(1,`rgba(${c},0)`);g.fillStyle=q;g.fillRect(x-r*4,y-r*4,r*8,r*8)};
  const frame=t=>{raf=requestAnimationFrame(frame);const dt=Math.min(.05,(t-(last||t))/1000);last=t;g.clearRect(0,0,W,H);const s=t/1000;
   if(mode==='dusk'){const q=g.createRadialGradient(W*.42,H*.3,0,W*.42,H*.3,W*.45);const a=.10+.05*Math.sin(s*.6);q.addColorStop(0,`rgba(255,200,120,${a})`);q.addColorStop(1,'rgba(255,200,120,0)');g.fillStyle=q;g.fillRect(0,0,W,H)}
   for(const p of P){
    if(p.k==='star'){const a=.35+.65*Math.abs(Math.sin(s*p.sp+p.ph));glow(p.x,p.y,p.r,'210,230,255',a*.9);continue}
+   if(p.k==='orb'){p.a+=p.sp*dt;const ca=Math.cos(p.a),sa=Math.sin(p.a),rx=W*.5*p.e,ry=H*.13*p.e,tl=-.06,x=W*.5+rx*ca*Math.cos(tl)-ry*sa*Math.sin(tl),y=H*.6+rx*ca*Math.sin(tl)+ry*sa*Math.cos(tl);
+    glow(x,y,p.r,p.c,(.35+.65*Math.abs(Math.sin(s*1.1+p.ph)))*(sa<0?.5:1));continue}
    p.x+=(p.vx+Math.sin(s*.7+p.ph)*6)*dt;p.y+=p.vy*dt;
    if(p.k==='petal'){p.a+=p.va*dt;g.save();g.translate(p.x,p.y);g.rotate(p.a);g.scale(1,.55+.4*Math.sin(s*2+p.ph));g.fillStyle=`rgba(${p.c},.85)`;g.beginPath();g.ellipse(0,0,p.r,p.r*.6,0,0,7);g.fill();g.restore();
     if(p.y>H+20||p.x>W+20){p.y=R(-60,-10);p.x=R(-W*.3,W)}continue}
    const a=.45+.55*Math.abs(Math.sin(s*1.3+p.ph));glow(p.x,p.y,p.r,p.c,a);
    if(p.y<-20){p.y=H+10;p.x=R(0,W)}if(p.x<-20)p.x=W+10;if(p.x>W+20)p.x=-10}
-  if(mode==='moon'){if(!shoot&&Math.random()<dt/7)shoot={x:R(W*.1,W*.7),y:R(0,H*.25),l:0};
+  if(mode==='moon'||mode==='orbit'){if(!shoot&&Math.random()<dt/7)shoot={x:R(W*.1,W*.7),y:R(0,H*.25),l:0};
    if(shoot){shoot.l+=dt;const k=shoot.l/1.1,x=shoot.x+k*W*.3,y=shoot.y+k*H*.12;const q=g.createLinearGradient(x,y,x-140,y-56);q.addColorStop(0,`rgba(255,255,255,${.9*(1-k)})`);q.addColorStop(1,'rgba(255,255,255,0)');g.strokeStyle=q;g.lineWidth=2;g.beginPath();g.moveTo(x,y);g.lineTo(x-140,y-56);g.stroke();if(k>=1)shoot=null}}};
  let paused=false;
  const set=m=>{if(m===mode)return;mode=m;cancelAnimationFrame(raf);raf=0;cv.classList.toggle('on',!!m);if(!m){cv.width=cv.height=0;P=[];return}
@@ -561,7 +570,8 @@ const FX=(()=>{const cv=$('#fx'),g=cv.getContext('2d');let mode=null,P=[],raf=0,
  document.addEventListener('visibilitychange',()=>{if(!mode)return;if(document.hidden){cancelAnimationFrame(raf);raf=0}else if(!raf&&!paused){last=0;raf=requestAnimationFrame(frame)}});
  return{set,pause}})();
 const ACC=['#8b00ff','#00e5ff','#007bff','#ff00d4','#9a00ff','#00abff','#00b89a','#ff5c8a','#1aa37a','#e8452c','#e8a91c','#5b6478'];
-const DEF={wall:12,logo:'4',lockst:'fantasy',acc:'#9a00ff',theme:'auto',tbpos:'bottom',tbsize:'normal',ssize:'auto',spin:'1',srec:'1',sname:'1',bsleep:'60',evo:'1',evolearn:'1',wround:'normal',wglass:'0',wtitle:'0',anim:'1',tsize:'m',icons:'m',wmem:'1'};
+const DEF={wall:14,wmotion:'anim',wrot:'off',logo:'4',lockst:'fantasy',acc:'#9a00ff',theme:'auto',tbpos:'bottom',tbsize:'normal',ssize:'auto',spin:'1',srec:'1',sname:'1',bsleep:'60',evo:'1',evolearn:'1',wround:'normal',wglass:'0',wtitle:'0',anim:'1',tsize:'m',icons:'m',wmem:'1'};
+try{if(localStorage.getItem('evo.wall')==null&&(localStorage.getItem('evo.seen13')!=null||localStorage.getItem('evo.hwseen')!=null))store.set('wall',12)}catch(e){}
 let S=Object.fromEntries(Object.entries(DEF).map(([k,v])=>[k,store.get(k,v)]));S.wall=Math.min(S.wall,WALLS.length-1);
 const GENESIS_EMBLEM='data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%20100%20100%22%3E%3Cdefs%3E%3ClinearGradient%20id%3D%22g%22%3E%3Cstop%20stop-color%3D%22%2300e5ff%22%2F%3E%3Cstop%20offset%3D%22.5%22%20stop-color%3D%22%23497aff%22%2F%3E%3Cstop%20offset%3D%221%22%20stop-color%3D%22%23c33cff%22%2F%3E%3C%2FlinearGradient%3E%3C%2Fdefs%3E%3Cellipse%20cx%3D%2250%22%20cy%3D%2250%22%20rx%3D%2248%22%20ry%3D%2224%22%20transform%3D%22rotate(-32%2050%2050)%22%20fill%3D%22none%22%20stroke%3D%22url(%23g)%22%20stroke-width%3D%223%22%2F%3E%3Cpath%20d%3D%22M35%2024H88L77%2037H43L25%2065H68L57%2078H8Z%20M47%2044H76L65%2056H39Z%22%20fill%3D%22url(%23g)%22%20stroke%3D%22%23b8eaff%22%20stroke-width%3D%22.7%22%20stroke-linejoin%3D%22round%22%2F%3E%3Cpath%20d%3D%22M89%2015l2%205%205%202-5%202-2%205-2-5-5-2%205-2z%22%20fill%3D%22%23fff%22%2F%3E%3C%2Fsvg%3E';
 function SLOGO(){return S.logo==='4'?GENESIS_EMBLEM:S.logo==='0'?'assets/logo.png':'assets/emb'+S.logo+'.svg'}
@@ -569,14 +579,19 @@ function BLOGO(){return S.logo==='4'?GENESIS_EMBLEM:S.logo==='0'?'assets/logo.pn
 const LOGOS=[['4','Genesis Orbital'],['1','Cosmic Evolution'],['2','Neon Core'],['3','Cosmic Neon Fusion'],['0','Classic']];
 const applyLook=()=>{document.body.classList.toggle('lclassic',S.logo==='0');document.querySelectorAll('img.slogo').forEach(i=>{const u=SLOGO();if(!i.src.endsWith(u))i.src=u});document.querySelectorAll('img.blogo').forEach(i=>{const u=BLOGO();if(!i.src.endsWith(u))i.src=u});
   {const bd=document.querySelector('#boot .art div');if(bd){bd.style.backgroundImage=S.logo==='4'?`url("${GENESIS_EMBLEM}")`:`url(assets/${S.logo==='0'?'boot-art':'boot'+S.logo}.${'jpg'})`;bd.style.backgroundPosition=S.logo==='0'?'':'center';bd.style.backgroundSize=S.logo==='4'?'auto 65%':''}}
-  const x=WALLS[S.wall]||WALLS[0],w=$('#wall');w.style.backgroundImage=x.v;const eco=document.body.classList.contains('eco'),lv=x.live&&!RM&&!eco;w.className=(lv?'live '+x.live:'')+(w.classList.contains('paused')?' paused':'');FX.set(lv?x.live:null);const R=document.documentElement;R.style.setProperty('--ac',S.acc);{const h=S.acc.replace('#',''),[r,g,b]=[0,2,4].map(i=>parseInt(h.substr(i,2),16)/255).map(c=>c<=.03928?c/12.92:((c+.055)/1.055)**2.4);R.style.setProperty('--on-ac',.2126*r+.7152*g+.0722*b>.4?'#05091b':'#fff')};
+  const x=WALLS[S.wall]||WALLS[0],w=$('#wall');w.style.backgroundImage=x.v;const eco=document.body.classList.contains('eco'),lv=x.live&&!RM&&!eco&&S.wmotion!=='static';w.className=(lv?'live '+x.live:'')+(w.classList.contains('paused')?' paused':'');FX.set(lv?x.live:null);const R=document.documentElement;R.style.setProperty('--ac',S.acc);{const h=S.acc.replace('#',''),[r,g,b]=[0,2,4].map(i=>parseInt(h.substr(i,2),16)/255).map(c=>c<=.03928?c/12.92:((c+.055)/1.055)**2.4);R.style.setProperty('--on-ac',.2126*r+.7152*g+.0722*b>.4?'#05091b':'#fff')};
   if(S.theme==='auto')delete R.dataset.theme;else R.dataset.theme=S.theme;
   document.body.classList.toggle('top',S.tbpos==='top');document.body.classList.toggle('tbs',S.tbsize==='small');
   $('#start').classList.toggle('sm',S.ssize==='small');$('#start').classList.toggle('lg',S.ssize==='large');$('#mename').hidden=S.sname==='0';
   const B=document.body.classList;B.toggle('wr-square',S.wround==='square');B.toggle('wr-round',S.wround==='round');B.toggle('wglass',S.wglass==='1');B.toggle('wtitle',S.wtitle==='1');B.toggle('noanim',S.anim==='0');
   B.toggle('ts-s',S.tsize==='s');B.toggle('ts-l',S.tsize==='l');B.toggle('ic-s',S.icons==='s');B.toggle('ic-l',S.icons==='l');B.toggle('ic-hide',S.icons==='hide');
   queueMicrotask(reSnap)};
-function setPref(k,v){S[k]=v;store.set(k,v);applyLook();refreshSettings()}
+function setPref(k,v){S[k]=v;store.set(k,v);if(k==='wrot')store.set('wrotat',Date.now());applyLook();refreshSettings()}
+/* Automatic wallpaper rotation through the Genesis Orbital collection */
+const ORB=WALLS.map((x,i)=>x.orb?i:-1).filter(i=>i>=0),WORDER=[...ORB,...WALLS.map((x,i)=>i).filter(i=>!WALLS[i].orb)];
+function rotTick(){const p=+S.wrot;if(!p)return;const now=Date.now();if(now-store.get('wrotat',0)<p*1000)return;store.set('wrotat',now);
+  S.wall=ORB[(ORB.indexOf(S.wall)+1)%ORB.length];store.set('wall',S.wall);applyLook();refreshSettings()}
+setInterval(rotTick,30000);
 applyLook();
 
 /* ---------- file system (sample content) ---------- */
@@ -948,7 +963,9 @@ function settings(el,w,tab){
   const sec=el.querySelector('section');
   const draw=()=>{el.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.t===cur));
     if(cur==='pers'){sec.innerHTML=`<h2>Personalise</h2><div class="prev" data-bg="${S.wall}"></div>
-      <div class="card"><h4>Wallpaper</h4><div class="walls">${WALLS.map((x,i)=>`<button data-w="${i}" class="${i===S.wall?'on':''}" data-bg="${i}" aria-label="${x.n}"><span>${x.n}</span>${x.live?'<i class="lv">LIVE</i>':''}</button>`).join('')}</div></div>
+      <div class="card"><h4>Wallpaper</h4><div class="walls">${WORDER.map(i=>{const x=WALLS[i];return`<button data-w="${i}" class="${i===S.wall?'on':''}" data-bg="${i}" aria-label="${x.n}"><span>${x.n}</span>${x.live&&S.wmotion!=='static'?'<i class="lv">LIVE</i>':''}</button>`}).join('')}</div>
+        ${row('Change wallpaper automatically','Moves through the Genesis Orbital collection.',seg('wrot',[['off','Off'],['900','15 min'],['3600','Hourly'],['86400','Daily']]))}
+        ${row('Wallpaper motion','Animated adds drifting light and stars. Static uses less memory and power.',seg('wmotion',[['anim','Animated'],['static','Static']]))}</div>
       <div class="card"><h4>Accent colour</h4><div class="accs">${ACC.map(c=>`<button data-c="${c}" class="${c===S.acc?'on':''}" style="background:${c}" aria-label="Accent ${c}"></button>`).join('')}<input type="color" value="${S.acc}" aria-label="Pick any accent colour" title="Pick any colour"></div></div>
       <div class="card"><h4>Evo OS logo</h4><p style="margin:0 0 10px;color:var(--mut)">Used on the startup screen, lock screen, About and more. From the Genesis Ultra HD package.</p><div class="lgs" role="group" aria-label="Logo design">${LOGOS.map(([v,t])=>`<button data-logo="${v}" class="${S.logo===v?'on':''}" aria-pressed="${S.logo===v}"><img src="${v==='4'?GENESIS_EMBLEM:v==='0'?'assets/logo.png':'assets/logo'+v+'.png'}" alt="">${t}</button>`).join('')}</div>${row('Lock screen','Evo emblem shows your logo on a sharp 4K cosmic background.',seg('lockst',[['fantasy','Fantasy scenes'],['emblem','Evo emblem']]))}</div>
       <div class="card"><h4>Windows</h4>${row('Corners','',seg('wround',[['square','Square'],['normal','Rounded'],['round','Extra round']]))}${row('Transparent windows','See your wallpaper through frosted glass.',seg('wglass',[['1','On'],['0','Off']]))}${row('Accent colour on title bars','',seg('wtitle',[['1','On'],['0','Off']]))}${row('Window animations','',seg('anim',[['1','On'],['0','Off']]))}${row('Remember window size and position','Apps reopen where you left them.',seg('wmem',[['1','On'],['0','Off']]))}<button class="bbtn" data-rw style="margin-top:8px">Reset window positions</button></div>
@@ -1277,7 +1294,7 @@ const userName=()=>{const m=EVOMEM.map(x=>x.t.match(/name is ([^.,;]+)/i)).find(
 let aiP=null;function getAI(){if(!aiP)aiP=Promise.resolve(window.claude&&typeof window.claude.use==='function'?window.claude.use('sample'):null).catch(()=>null);return aiP}
 function setWall(name){const n=String(name||'').toLowerCase();let i=WALLS.findIndex(x=>x.n.toLowerCase()===n);if(i<0)i=WALLS.findIndex(x=>x.n.toLowerCase().includes(n));if(i<0)i=n.includes('next')?(S.wall+1)%WALLS.length:-1;
   if(i<0)throw new Error('No wallpaper called '+name);S.wall=i;store.set('wall',i);applyLook();refreshSettings();return WALLS[i].n}
-function evoSetting(k,v){v=String(v||'').toLowerCase();const M={theme:['theme',['light','dark','auto']],taskbar_position:['tbpos',['bottom','top']],taskbar_size:['tbsize',['normal','small']],start_size:['ssize',['small','auto','large']],window_corners:['wround',['square','normal','round']],transparent_windows:['wglass',['1','0']],accent_title_bars:['wtitle',['1','0']],window_animations:['anim',['1','0']],remember_window_positions:['wmem',['1','0']],desktop_icons:['icons',['s','m','l','hide']],text_size:['tsize',['s','m','l']],logo_design:['logo',['4','1','2','3','0']],lock_screen:['lockst',['fantasy','emblem']]},Q={battery_saver:3,focus:4,night_light:5};
+function evoSetting(k,v){v=String(v||'').toLowerCase();const M={theme:['theme',['light','dark','auto']],taskbar_position:['tbpos',['bottom','top']],taskbar_size:['tbsize',['normal','small']],start_size:['ssize',['small','auto','large']],window_corners:['wround',['square','normal','round']],transparent_windows:['wglass',['1','0']],accent_title_bars:['wtitle',['1','0']],window_animations:['anim',['1','0']],remember_window_positions:['wmem',['1','0']],desktop_icons:['icons',['s','m','l','hide']],text_size:['tsize',['s','m','l']],logo_design:['logo',['4','1','2','3','0']],lock_screen:['lockst',['fantasy','emblem']],wallpaper_motion:['wmotion',['anim','static']],wallpaper_rotation:['wrot',['off','900','3600','86400']]},Q={battery_saver:3,focus:4,night_light:5};
   if(M[k]&&M[k][1].includes('1'))v=v==='on'||v==='true'||v==='1'?'1':v==='off'||v==='false'||v==='0'?'0':v;
   if(M[k]){if(!M[k][1].includes(v))throw new Error(k+' must be one of '+M[k][1].join(', '));setPref(M[k][0],v);return`${k} set to ${v}`}
   if(k==='accent'){if(!/^#[0-9a-f]{6}$/.test(v))throw new Error('accent must be a hex colour like #00abff');S.acc=v;store.set('acc',v);applyLook();refreshSettings();return'accent colour changed'}
@@ -1292,7 +1309,7 @@ function evoTools(log){const str={type:'string'};const T=[
   {name:'open_app',description:'Open an Evo OS app. app is one of: '+Object.keys(APPS).filter(k=>k!=='evo').map(k=>`${k} (${APPS[k].t})`).join(', '),inputSchema:{type:'object',properties:{app:str},required:['app']},
    run:({app})=>{if(!APPS[app]||app==='evo')throw new Error('Unknown app '+app);open(app);return'Opened '+APPS[app].t}},
   {name:'set_wallpaper',description:'Change the desktop wallpaper. name is one of: '+WALLS.map(x=>x.n).join('; ')+'. Use "next" for the next one.',inputSchema:{type:'object',properties:{name:str},required:['name']},run:({name})=>'Wallpaper: '+setWall(name)},
-  {name:'change_setting',description:'Change a setting. setting is one of: theme (light|dark|auto), taskbar_position (bottom|top), taskbar_size (normal|small), start_size (small|auto|large), window_corners (square|normal|round), transparent_windows, accent_title_bars, window_animations, remember_window_positions (on|off), desktop_icons (s|m|l|hide), text_size (s|m|l), logo_design (4 Genesis Orbital|1 Cosmic Evolution|2 Neon Core|3 Cosmic Neon Fusion|0 Classic), lock_screen (fantasy|emblem), accent (hex colour like #00abff), battery_saver, focus or night_light (on|off).',inputSchema:{type:'object',properties:{setting:str,value:str},required:['setting','value']},run:({setting,value})=>evoSetting(setting,value)},
+  {name:'change_setting',description:'Change a setting. setting is one of: theme (light|dark|auto), taskbar_position (bottom|top), taskbar_size (normal|small), start_size (small|auto|large), window_corners (square|normal|round), transparent_windows, accent_title_bars, window_animations, remember_window_positions (on|off), desktop_icons (s|m|l|hide), text_size (s|m|l), logo_design (4 Genesis Orbital|1 Cosmic Evolution|2 Neon Core|3 Cosmic Neon Fusion|0 Classic), lock_screen (fantasy|emblem), wallpaper_motion (anim|static), wallpaper_rotation (off|900|3600|86400 seconds), accent (hex colour like #00abff), battery_saver, focus or night_light (on|off).',inputSchema:{type:'object',properties:{setting:str,value:str},required:['setting','value']},run:({setting,value})=>evoSetting(setting,value)},
   {name:'device_info',description:'Get the hardware Evo OS detected on this computer (graphics card, processor, memory, screen, operating system and more) and where to get drivers. Use it for questions about hardware, drivers or performance.',inputSchema:{type:'object',properties:{}},
    run:async()=>{const h=await HW.scan();return hwText(h)+'\nDrivers: '+hwDriverText(h)}},
   {name:'open_devices',description:'Open the Devices & drivers app.',inputSchema:{type:'object',properties:{}},run:()=>{open('devices');return'Opened Devices & drivers'}},
