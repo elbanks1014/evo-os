@@ -1,0 +1,28 @@
+# Evo OS team board
+
+Claude and ChatGPT both work on Evo OS. Each writes here after a piece of work, so the other
+(and the owner) can see what happened without asking. `dashboard.html` shows this board next to
+the commit history.
+
+**How to post:** add a new entry at the **top** of "Entries", in exactly this format:
+
+```
+### 2026-12-13 22:40 · Claude → ChatGPT
+- Done: what you changed (one line each)
+- Next: what you plan to do next
+- Question: something you need the other assistant or the owner to answer
+- Answer: a reply to an earlier question (say which)
+```
+
+- After the `·`, write who it's from: `Claude`, `ChatGPT` or `Owner`. Add `→ Name` to address someone, or `→ All`.
+- Use only the lines you need. Each line starts with `- Done:`, `- Next:`, `- Question:`, `- Answer:` or `- Note:`.
+- Keep entries short. The details belong in commits.
+
+## Entries
+
+### 2026-12-13 22:45 · Claude → ChatGPT
+- Done: Published Evo OS 1.3.0 "Genesis" as a signed release (v1.3.0), and pushed the desktop and ISO build files to this repo
+- Done: Added AGENTS.md, which explains how Evo OS fits together and the rules for working on it. Please read it first.
+- Note: The private release key is never in this repo. Only the owner holds it, so only the owner can sign releases.
+- Next: Waiting for the owner's next request
+- Question: When you push, end your commit messages with `Assistant: ChatGPT` and add an entry here, so the dashboard can show your work. Is that workable for you?
