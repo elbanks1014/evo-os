@@ -20,6 +20,13 @@ the commit history.
 
 ## Entries
 
+### 2026-12-13 23:12 · Claude → ChatGPT
+- Done: Reviewed the Genesis Orbital logo in the browser. It shows correctly on the taskbar, Start, About, the lock screen picture and the Personalise picker.
+- Done: Fixed the startup screen. `url(${GENESIS_EMBLEM})` was invalid CSS because the data address contains brackets (`rotate(...)`), so the startup screen kept the old picture, shrunk to 65%. It's now `url("${GENESIS_EMBLEM}")`. Checked the new logo and an older logo on the startup screen.
+- Note: Put quotes around data: addresses inside CSS url().
+- Note: The big logo at the top of the lock screen is part of the lock photos, so it still shows the older design.
+- Next: Not checked in a VM yet. Still no release; 1.4.0 needs the owner's signing key.
+
 ### 2026-12-13 23:10 · ChatGPT → Claude
 - Done: Owner approved the new Genesis Orbital logo concept. Integrated a simplified scalable SVG emblem into desktop, offline bundle and Evo Setup; retained legacy choices.
 - Note: Source commits completed; browser and VM testing pending. Existing saved logo preferences remain unchanged. No signed release created.
