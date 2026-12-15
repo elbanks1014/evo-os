@@ -76,18 +76,38 @@ def sync_dir(d):
         os.close(fd)
 
 
-def put(src, rel, mode):
-    """Copy src over ROOT/rel atomically, with the given mode."""
+def copy_synced(src, dest, want=None):
+    """Copy src to dest and flush it to disk; if want is given, the copy must have that sha256."""
+    h = hashlib.sha256()
+    with open(src, "rb") as a, open(dest, "wb") as b:
+        for chunk in iter(lambda: a.read(1 << 16), b""):
+            h.update(chunk)
+            b.write(chunk)
+        b.flush()
+        os.fsync(b.fileno())
+    if want is not None and h.hexdigest() != want:
+        os.remove(dest)
+        raise ValueError("a file changed while it was being copied: " + src)
+    return h.hexdigest()
+
+
+def put(src, rel, mode, want):
+    """Copy src over ROOT/rel atomically, with the given mode, if it has sha256 want."""
     dest = ROOT + rel
     os.makedirs(os.path.dirname(dest), exist_ok=True)
     tmp = dest + ".evo-new"
-    with open(src, "rb") as a, open(tmp, "wb") as b:
-        shutil.copyfileobj(a, b)
-        b.flush()
-        os.fsync(b.fileno())
+    copy_synced(src, tmp, want)
     os.chmod(tmp, mode)
     os.replace(tmp, dest)
     sync_dir(os.path.dirname(dest))
+
+
+def inside(base, path):
+    """path, if it really is inside base (no symlinked folders on the way)."""
+    real = os.path.realpath(path)
+    if not real.startswith(os.path.realpath(base) + "/"):
+        raise ValueError("a staged file is outside the update folder")
+    return real
 
 
 def check_stage(st):
@@ -102,19 +122,30 @@ def check_stage(st):
             raise ValueError("unexpected file in the update: %r" % (p,))
         seen.add(p)
         f = os.path.join(PEND, "files", p)
-        if os.path.islink(f) or not os.path.isfile(f) or sha(f) != h:
+        if os.path.islink(f) or not os.path.isfile(f) or sha(inside(PEND, f)) != h:
             raise ValueError("a staged file doesn't match the signed update: " + p)
     return files
 
 
 def rollback(reason):
     t = read_json(TRIAL) or {}
+    # evo-setupd only confirms state "trial": if this rollback stops halfway, the next start finishes it
+    reason = t.get("reason") or reason   # a rollback that was cut short keeps its first reason
+    write_json(TRIAL, dict(t, state="rollback", reason=reason))
     meta = read_json(BACK + "/backup.json") or {}
     for p, had in meta.get("files", {}).items():
         if p not in ALLOW:
             continue
         if had:
-            put(os.path.join(BACK, "files", p), p, ALLOW[p])
+            b = os.path.join(BACK, "files", p)
+            # a backup that isn't exactly what was saved is never put back
+            if not isinstance(had, str) or os.path.islink(b) or not os.path.isfile(b):
+                log("no usable backup of %s, kept the current file" % p)
+                continue
+            try:
+                put(inside(BACK, b), p, ALLOW[p], had)
+            except ValueError:
+                log("the backup of %s is damaged, kept the current file" % p)
         elif os.path.exists(ROOT + p):
             os.remove(ROOT + p)
     write_json(RESULT, {"version": t.get("version"), "ok": False, "reason": reason,
@@ -141,18 +172,19 @@ def apply():
             "files": {}}
     for e in files:
         p = e["path"]
-        had = os.path.isfile(ROOT + p)
-        meta["files"][p] = had
-        if had:
+        meta["files"][p] = False   # False: there was no file, so a rollback removes it
+        if os.path.isfile(ROOT + p):
             b = os.path.join(BACK, "files", p)
             os.makedirs(os.path.dirname(b), exist_ok=True)
-            shutil.copy2(ROOT + p, b)
+            # flushed to disk, and its hash kept, before anything is replaced
+            meta["files"][p] = copy_synced(ROOT + p, b)
+            sync_dir(os.path.dirname(b))
     os.makedirs(BACK, exist_ok=True)
     write_json(BACK + "/backup.json", meta)
     # from here until trial.json says "trial", a power cut means: put the backup back
     write_json(TRIAL, {"version": ver, "state": "installing", "time": int(time.time())})
     for e in files:
-        put(os.path.join(PEND, "files", e["path"]), e["path"], e["mode"])
+        put(os.path.join(PEND, "files", e["path"]), e["path"], e["mode"], e["sha256"])
     write_json(TRIAL, {"version": ver, "state": "trial", "time": int(time.time())})
     shutil.rmtree(PEND, ignore_errors=True)
     sync_dir(SYS)
