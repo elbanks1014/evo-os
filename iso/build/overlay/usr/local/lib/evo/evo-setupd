@@ -925,8 +925,12 @@ class H(BaseHTTPRequestHandler):
             data = f.read()
         if inject:
             info = {"name": conf().get("name", ""), "pw": has_password(), "host": socket.gethostname(),
-                    "installed": installed_system(), "version": desktop_version(),
-                    "prefs": load_prefs(), "prefsync": True}
+                    "installed": installed_system(), "version": desktop_version()}
+            # the settings copy only goes to Evo OS itself, never to a page that reached us
+            # through another host name (DNS rebinding)
+            local = (self.headers.get("Host") or "").split(":")[0] in ("127.0.0.1", "localhost")
+            info["prefs"] = load_prefs() if local else None
+            info["prefsync"] = local
             tag = ("<script>window.EVO_NATIVE=" + json.dumps(info).replace("<", "\\u003c") + "</script>").encode()
             data = data.replace(b"<head>", b"<head>" + tag, 1)
         ctype = mimetypes.guess_type(fp)[0] or "application/octet-stream"

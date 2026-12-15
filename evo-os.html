@@ -889,7 +889,7 @@ function term(el,w){
    apps:()=>Object.keys(APPS).map(k=>k+'  —  '+APPS[k].t).join('\n'),
    echo:a=>a||'',date:()=>new Date().toString(),whoami:()=>'evo',
    wall:a=>{const i=+a-1;/*1-based*/if(WALLS[i]){S.wall=i;store.set('wall',i);applyLook();refreshSettings();return'Wallpaper: '+WALLS[i].n}throw'wall: pick 1-'+WALLS.length},
-   neofetch:()=>`   ██████     ✦     evo@evolutions\n   ██                --------------\n   ████████         OS: Evo OS 1.3 "Genesis"\n   ██                Shell: evosh 0.9\n   ███████████      Theme: ${WALLS[S.wall].n}\n                    Accent: ${S.acc}\n                    Windows open: ${WINS.length}`,
+   neofetch:()=>`   ██████     ✦     evo@evolutions\n   ██                --------------\n   ████████         OS: Evo OS 1.4 "Genesis"\n   ██                Shell: evosh 0.9\n   ███████████      Theme: ${WALLS[S.wall].n}\n                    Accent: ${S.acc}\n                    Windows open: ${WINS.length}`,
    clear:()=>{out.innerHTML='';return''},exit:()=>{close(w);return''}
   };
   print('Evo Terminal — evosh 0.9. Type "help" to see commands.','g');
@@ -1003,7 +1003,7 @@ function settings(el,w,tab){
       <div class="card"><h4>Snap windows</h4><p style="margin:0;color:var(--mut)">Drag a window to the left or right edge to fill half the screen, into a corner for a quarter, or to the top to maximise. Hover the maximise button to pick a layout.</p></div>`}
     else if(cur==='update'){const lc=store.get('lastcheck',null);sec.innerHTML=`<h2>Evo Update</h2>
       <div class="card upd"><img class="blogo" src="${BLOGO()}" alt=""><div><b data-us>You're up to date</b><small data-lc>Last checked: ${lc?new Date(lc).toLocaleString([],{dateStyle:'medium',timeStyle:'short'}):'never'}</small></div><button class="btn" data-chk>Check for updates</button></div>
-      <div class="card"><h4>What's new in Evo OS 1.3 "Genesis"</h4><ul class="news">
+      <div class="card"><h4>What's new in Evo OS 1.4 "Genesis"</h4><ul class="news">
         <li><b>Genesis Ultra HD</b>: the new Genesis wallpaper (live and still), four logo designs to choose from in Personalise (with sharp vector versions on the Start button), an Evo emblem lock screen in native 4K, and the official Evo colour palette.</li>
         <li><b>Devices &amp; drivers</b>: Evo OS detects your graphics card, processor, memory, screen, audio, controllers and more, and shows where to get the right drivers.</li>
         <li><b>Evo Music</b>: four original songs composed live, plus your own music files, with a visualiser, shuffle, repeat and controls in Quick settings.</li>
@@ -1021,10 +1021,10 @@ function settings(el,w,tab){
         <li><b>Start</b>: Small, Automatic or Large size, and show or hide Pinned, Recommended and your name.</li>
         <li><b>Light, dark or auto</b> mode in Personalise.</li>
         <li><b>Show desktop</b>: click the far right corner of the taskbar.</li></ul></div>
-      <div class="card"><h4>Update history</h4><dl><dt>1.3 "Genesis"</dt><dd>Evo AI · December 2026</dd><dt>1.2 "Genesis"</dt><dd>Memory update · December 2026</dd><dt>1.1 "Genesis"</dt><dd>2026 Update · December 2026</dd><dt>1.0 "Genesis"</dt><dd>First release</dd></dl></div>`;
+      <div class="card"><h4>Update history</h4><dl><dt>1.4 "Genesis"</dt><dd>Evo AI · December 2026</dd><dt>1.2 "Genesis"</dt><dd>Memory update · December 2026</dd><dt>1.1 "Genesis"</dt><dd>2026 Update · December 2026</dd><dt>1.0 "Genesis"</dt><dd>First release</dd></dl></div>`;
       if(window.EVO_NATIVE){nativeUpdates(sec,()=>cur==='update');return}
       const cb=sec.querySelector('[data-chk]');cb.onclick=()=>{cb.disabled=true;sec.querySelector('[data-us]').innerHTML='<span class="spin"></span>Checking for updates…';
-        setTimeout(()=>{store.set('lastcheck',Date.now());if(cur==='update')draw();toast('Evo Update','You\'re up to date. Evo OS 1.3 "Genesis" is the latest version.')},1600)}}
+        setTimeout(()=>{store.set('lastcheck',Date.now());if(cur==='update')draw();toast('Evo Update','You\'re up to date. Evo OS 1.4 "Genesis" is the latest version.')},1600)}}
     else if(cur==='evo'){const ta=topApps();sec.innerHTML=`<h2>Evo AI</h2>
       <div class="card">${row('Evo assistant','When off, Evo is hidden and doesn\'t learn.',seg('evo',[['1','On'],['0','Off']]))}${row('Learn from my use','Evo remembers what you tell it about yourself and which apps you use, to personalise its help.',seg('evolearn',[['1','On'],['0','Off']]))}</div>
       <div class="card"><h4>What Evo has learned</h4>${EVOMEM.length?`<ul class="mems">${EVOMEM.map((m,i)=>`<li><span>${esc(m.t)}</span><button data-fm="${i}" aria-label="Forget: ${esc(m.t)}">×</button></li>`).join('')}</ul>`:'<p class="mut">Nothing yet. Tell Evo about yourself, like your name or your favourite wallpaper.</p>'}
@@ -1043,7 +1043,7 @@ function settings(el,w,tab){
       sec.querySelector('[data-dev]').onclick=()=>open('devices');
       sec.querySelector('[data-r]').onclick=()=>{try{Object.keys(localStorage).filter(k=>k.startsWith('evo.')).forEach(k=>localStorage.removeItem(k))}catch(e){}prefSync();S={...DEF};EVOMEM=[];EVOUSE={apps:{},hours:{}};tog=TOG.map(t=>t[1]);renderTog();applyQuick();applyLook();refreshSettings();toast('Evo OS reset','Settings are back to their defaults.')}}
     else if(cur==='account'){sec.innerHTML=`<h2>Account</h2><div class="card" style="display:flex;gap:16px;align-items:center"><span class="av" style="width:64px;height:64px;font-size:26px">E</span><div><b style="font-size:18px;font-weight:600">${esc(window.EVO_NATIVE&&window.EVO_NATIVE.name||'Evo user')}</b><div style="color:var(--mut)">Local account · Administrator</div></div></div><div class="card"><h4>Sign-in options</h4><p style="margin:0;color:var(--mut)">This is a browser desktop, so there is no password to set.</p></div>`}
-    else{sec.innerHTML=`<h2>About</h2><div class="card"><dl><dt>Edition</dt><dd>Evo OS Home</dd><dt>Version</dt><dd>${window.EVO_NATIVE&&EVO_NATIVE.version?esc(EVO_NATIVE.version.version+(EVO_NATIVE.version.name?' "'+EVO_NATIVE.version.name+'"':'')):'1.3 "Genesis"'}</dd><dt>Build</dt><dd>26.12 (2026 Update)</dd><dt>Shell</dt><dd>evosh 0.9</dd></dl></div>`}
+    else{sec.innerHTML=`<h2>About</h2><div class="card"><dl><dt>Edition</dt><dd>Evo OS Home</dd><dt>Version</dt><dd>${window.EVO_NATIVE&&EVO_NATIVE.version?esc(EVO_NATIVE.version.version+(EVO_NATIVE.version.name?' "'+EVO_NATIVE.version.name+'"':'')):'1.4 "Genesis"'}</dd><dt>Build</dt><dd>26.12 (2026 Update)</dd><dt>Shell</dt><dd>evosh 0.9</dd></dl></div>`}
     sec.querySelectorAll('[data-logo]').forEach(b=>b.onclick=()=>setPref('logo',b.dataset.logo));
     sec.querySelectorAll('.seg[data-k]').forEach(g=>g.querySelectorAll('button').forEach(b=>b.onclick=()=>setSeg(g.dataset.k,b.dataset.v)))};
   el.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{cur=b.dataset.t;draw()});
@@ -1341,7 +1341,7 @@ function evoTools(log){const str={type:'string'};const T=[
   {name:'remember',description:'Save one lasting fact or preference the user shared about themself (their name, favourite wallpaper, what they use Evo OS for). Write it in third person, e.g. "Their name is Sam". Never save passwords, money, health or other sensitive details.',inputSchema:{type:'object',properties:{fact:str},required:['fact']},run:({fact})=>remember(fact)?'Learned: '+fact:'Not saved'},
   {name:'forget',description:'Delete remembered facts containing this text.',inputSchema:{type:'object',properties:{text:str},required:['text']},run:({text})=>`Forgot ${forget(text)} item(s)`});
   return T.map(t=>({name:t.name,description:t.description,inputSchema:t.inputSchema,execute:async inp=>{const r=await t.run(inp||{});log(t.name==='device_info'?'Checked your hardware':r);return{result:r}}}))}
-function evoSys(){const d=new Date(),top=topApps(),pk=peakTime();return `You are Evo, the built-in AI assistant of Evo OS 1.3 "Genesis" by Evolutions, a desktop operating system that runs in a web browser (apps: ${Object.values(APPS).map(a=>a.t).join(', ')}).
+function evoSys(){const d=new Date(),top=topApps(),pk=peakTime();return `You are Evo, the built-in AI assistant of Evo OS 1.4 "Genesis" by Evolutions, a desktop operating system that runs in a web browser (apps: ${Object.values(APPS).map(a=>a.t).join(', ')}).
 Speak as Evo: warm, upbeat and brief (usually 1 to 3 short sentences, plain text, no markdown). When the user asks for something your tools can do, use them, then confirm in a few words. For general questions, just answer helpfully.
 Now: ${d.toLocaleString()}. Wallpaper: ${WALLS[S.wall].n}. Theme: ${S.theme}. Taskbar: ${S.tbpos}.
 ${evoLearn()?'Learning is ON: when the user shares a lasting fact or preference about themself, call remember. Never save sensitive details.':'Learning is OFF: do not remember anything, and say so if asked to.'}
@@ -1398,7 +1398,7 @@ function evo(el,w){
   setTimeout(()=>I.focus(),80)}
 
 /* ===== About ===== */
-function about(el){el.innerHTML=`<div class="about"><img class="logo blogo" src="${BLOGO()}" alt="Evo OS logo"><h2>Evo OS</h2><b style="font-weight:500">Evolutions · Version 1.3 "Genesis"</b><p style="letter-spacing:.2em;font-size:13px;color:var(--ac-ink)">EVOLVE BEYOND LIMITS</p><p>A desktop that keeps evolving. Windows, apps, files and a terminal — all running in your browser.</p><p style="font-size:13px">Shortcuts: Esc closes menus · Ctrl+Esc opens Start · double-click a title bar to maximise · drag a window to a screen edge to snap it.</p></div>`}
+function about(el){el.innerHTML=`<div class="about"><img class="logo blogo" src="${BLOGO()}" alt="Evo OS logo"><h2>Evo OS</h2><b style="font-weight:500">Evolutions · Version 1.4 "Genesis"</b><p style="letter-spacing:.2em;font-size:13px;color:var(--ac-ink)">EVOLVE BEYOND LIMITS</p><p>A desktop that keeps evolving. Windows, apps, files and a terminal — all running in your browser.</p><p style="font-size:13px">Shortcuts: Esc closes menus · Ctrl+Esc opens Start · double-click a title bar to maximise · drag a window to a screen edge to snap it.</p></div>`}
 
 /* ---------- boot ---------- */
 function boot(restart){const b=$('#boot');b.classList.remove('gone','run','off');void b.offsetWidth;b.classList.add('run');
