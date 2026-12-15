@@ -761,13 +761,15 @@ def _upd_check():
             raise Fail("Couldn't reach the update servers. Check your network connection.")
         UPD["available"] = _list_upgrades()
         UPD["last_check"] = int(time.time() * 1000)
-        UPD["state"] = "idle"
+        UPD["step"] = "Checking for a new Evo OS"
         try:
             _desk_check()
         except Fail as e:
             DESK.update(error=str(e))
         except Exception as e:
             DESK.update(error="Couldn't check for Evo OS updates: " + str(e)[:150])
+        # only now is the whole check done: the page stops asking once it sees "idle"
+        UPD.update(state="idle", step="")
         _upd_save()
     except Fail as e:
         UPD.update(state="error", error=str(e))

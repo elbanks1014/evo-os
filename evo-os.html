@@ -935,7 +935,7 @@ function nativeUpdates(sec,still){
   if(!EVO_NATIVE.installed){top.innerHTML=`<img class="blogo" src="${BLOGO()}" alt=""><div><b>Install Evo OS to get updates</b><small>You're running Evo OS live from the ISO. Restart from the ISO and choose Install to get security updates.</small></div>`;return}
   top.insertAdjacentHTML('afterend',`<div class="card" data-dk></div><div class="card" data-nl hidden></div><div class="card">${row('Automatic security updates','Evo OS checks every day and installs security fixes by itself.','<div class="seg" role="group" data-auto><button data-v="1">On</button><button data-v="0">Off</button></div>')}${row('System','',`<small data-sys></small>`)}</div>`);
   const us=top.querySelector('[data-us]'),lc=top.querySelector('[data-lc]'),bt=top.querySelector('[data-chk]'),nl=sec.querySelector('[data-nl]');
-  let st=null,poll=0,busy=false;const dk=sec.querySelector('[data-dk]');
+  let st=null,poll=0,busy=false,follow=0;const dk=sec.querySelector('[data-dk]');
   const paintDesk=()=>{const d=st.desktop;if(!d){dk.hidden=true;return}const a=d.available;
     dk.innerHTML=`<div class="upd"><img class="slogo" src="${SLOGO()}" alt="" style="width:40px;height:40px"><div style="flex:1"><b>${d.state==='installing'?`<span class="spin"></span>${esc(d.step)} · ${d.pct}%`:a?`Evo OS ${esc(a.version)}${a.name?` "${esc(a.name)}"`:''} is ready`:`Evo OS ${esc(d.version)}${d.name?` "${esc(d.name)}"`:''}`}</b>
       <small>${d.state==='error'||d.error?esc(d.error):a?`You have Evo OS ${esc(d.version)}. Your settings and files stay as they are.`:d.feed?'The Evo OS desktop is up to date.':'Evo OS desktop updates aren\'t set up on this PC.'}</small></div>
@@ -950,7 +950,7 @@ function nativeUpdates(sec,still){
     sec.querySelector('[data-sys]').textContent=`${st.system} · Linux ${st.kernel}`;
     lc.textContent=`Last checked: ${whenTxt(st.last_check)}`+(st.last_auto?` · Automatic update: ${whenTxt(st.last_auto)}`:'');
     bt.disabled=false;bt.hidden=false;
-    if(st.state==='checking'){us.innerHTML='<span class="spin"></span>Checking for updates…';bt.hidden=true}
+    if(st.state==='checking'){us.innerHTML=`<span class="spin"></span>${esc(st.step||'Checking for updates')}…`;bt.hidden=true}
     else if(st.state==='installing'){us.innerHTML=`<span class="spin"></span>${esc(st.step)} · ${st.pct}%`;bt.hidden=true}
     else if(st.state==='error'){us.textContent=st.error;bt.textContent='Try again';bt.dataset.a='check'}
     else if(st.restart){us.textContent='Restart to finish updating';bt.textContent='Restart now';bt.dataset.a='restart'}
@@ -962,9 +962,12 @@ function nativeUpdates(sec,still){
   const load=()=>updApi('state').then(j=>{const was=st&&st.state,dwas=st&&st.desktop&&st.desktop.state;st=j;paint();
       if(dwas==='installing'&&j.desktop.state==='idle')reloadDesk();
       if(was==='installing'&&j.state==='idle')toast('Evo Update',j.restart?'Updates installed. Restart to finish.':'Updates installed. Evo OS is up to date.');
-      if(was==='checking'&&j.state==='idle'&&!j.available.length&&!(j.desktop&&j.desktop.available))toast('Evo Update','You\'re up to date.')})
+      if(was==='checking'&&j.state==='idle'){
+        /* An Evo service from 1.3 or 1.4 says "idle" before its check for a new Evo OS is back, so look twice more */
+        if(!follow){follow=1;[4000,12000].forEach(t=>setTimeout(()=>{if(still()&&sec.isConnected&&st&&st.state==='idle')updApi('state').then(k=>{st=k;paint()}).catch(()=>{})},t))}
+        if(!j.available.length&&!(j.desktop&&j.desktop.available))toast('Evo Update','You\'re up to date.')}})
     .catch(e=>{us.textContent=e.message});
-  bt.onclick=()=>{if(busy)return;busy=true;const a=bt.dataset.a||'check';
+  bt.onclick=()=>{if(busy)return;busy=true;const a=bt.dataset.a||'check';follow=0;
     if(a==='restart'){us.innerHTML='<span class="spin"></span>Restarting…';bt.hidden=true}
     updApi(a,{}).then(j=>{st=j;paint()}).catch(e=>toast('Evo Update',e.message)).finally(()=>busy=false)};
   sec.querySelectorAll('[data-auto] button').forEach(b=>b.onclick=()=>updApi('auto',{on:b.dataset.v==='1'}).then(j=>{st=j;paint();toast('Evo Update',j.auto?'Automatic security updates are on.':'Automatic security updates are off.')}).catch(e=>toast('Evo Update',e.message)));
