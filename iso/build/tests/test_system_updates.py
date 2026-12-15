@@ -185,11 +185,11 @@ reset_desk(); publish(version="1.4.3")
 do_check(); do_install()
 g = load(os.path.join(OV, "usr/local/lib/evo/evo-sysguard"), guard_reps)
 real_put, n = g["put"], {"i": 0}
-def cut(src, relp, mode):
+def cut(src, relp, mode, want):
     n["i"] += 1
     if n["i"] == 2:
         raise SystemExit("power cut")
-    real_put(src, relp, mode)
+    real_put(src, relp, mode, want)
 g["put"] = cut
 try:
     g["main"]()
@@ -216,9 +216,127 @@ json.dump(st, open(STATE + "/system/pending/stage.json", "w"))
 guard()
 check("guard ignores a stage that lists a file outside the allow list", files_now() == OLD)
 
+def restore_old():
+    for p, d in OLD.items():
+        open(ROOT + p, "wb").write(d)
+
+def staged_and_applied(version):
+    restore_old(); reset_desk(); publish(version=version)
+    do_check(); do_install(); guard()
+    return json.load(open(STATE + "/system/trial.json"))["state"] == "trial" and files_now() == NEW
+
+# --- a damaged backup is never put back ---
+ok = staged_and_applied("1.4.7")
+mgr = "usr/local/bin/evo-manager"
+meta = json.load(open(STATE + "/system/backup/backup.json"))
+open(STATE + "/system/backup/files/" + mgr, "ab").write(b"#damaged")
+guard()
+now = files_now()
+check("backups are saved with their hashes", ok and all(isinstance(v, str) and len(v) == 64 for v in meta["files"].values()), meta)
+check("a damaged backup is not put back (the current file is kept)", now[mgr] == NEW[mgr]
+      and all(now[p] == OLD[p] for p in OLD if p != mgr))
+
+# --- a rollback cut short is finished at the next start and never confirmed ---
+ok = staged_and_applied("1.4.8")
+g = load(os.path.join(OV, "usr/local/lib/evo/evo-sysguard"), guard_reps)
+real_put, n = g["put"], {"i": 0}
+g["put"] = cut
+try:
+    g["main"]()
+except SystemExit:
+    pass
+t = json.load(open(STATE + "/system/trial.json"))
+check("a rollback cut short is marked as rolling back", ok and t["state"] == "rollback" and files_now() not in (OLD, NEW), t)
+svc["_sys_confirm"]()
+check("the health check doesn't confirm a half rolled-back update", os.path.exists(STATE + "/system/trial.json"))
+guard()
+r = json.load(open(STATE + "/system/result.json"))
+check("the next start finishes the rollback and keeps the first reason", files_now() == OLD and not r["ok"]
+      and "didn't start" in r["reason"] and not os.path.exists(STATE + "/system/trial.json"), r)
+
+# --- going back to the earlier desktop drops the newer version's staged system files ---
+restore_old(); reset_desk(); publish(version="1.4.9")
+do_check(); do_install()
+had = os.path.isfile(STATE + "/system/pending/stage.json")
+svc["api_desktop"]("desktop_rollback")
+guard()
+check("Go back drops staged system files", had and not os.path.exists(STATE + "/system/pending") and files_now() == OLD)
+
+# --- older signed system files never replace newer installed ones ---
+restore_old(); reset_desk()
+os.makedirs(STATE + "/system", exist_ok=True)
+json.dump({"version": "9.9.9"}, open(STATE + "/system/installed.json", "w"))
+publish(version="1.5.0")
+err = do_check(); av = svc["DESK"]["available"]
+st, e2 = do_install()
+check("system files older than the installed ones are not staged", err is None and av and av["system_files"] == 0
+      and st == "idle" and not os.path.exists(STATE + "/system/pending") and files_now() == OLD, err or e2)
+
+# --- ISO upgrade of an installed disk ---
+LIVE = T + "/live/"
+for p in svc["upgrade_files"]():
+    os.makedirs(os.path.dirname(LIVE + p), exist_ok=True)
+    open(LIVE + p, "w").write("iso " + p)
+svc["LIVE"] = LIVE
+svc["_must"] = lambda *a, **k: None
+svc["run"] = lambda *a, **k: (0, "")
+DISK = T + "/disk"
+svc["TARGET"] = DISK
+def make_disk(installed=None, current=None):
+    shutil.rmtree(DISK, ignore_errors=True)
+    for p in svc["upgrade_files"]():
+        os.makedirs(os.path.dirname(DISK + "/" + p), exist_ok=True)
+        open(DISK + "/" + p, "w").write("disk " + p)
+    os.makedirs(DISK + "/home/" + svc["USER"] + "/.evo")
+    open(DISK + "/home/" + svc["USER"] + "/.evo/Preferences", "w").write("mine")
+    os.makedirs(DISK + "/opt/evo-os"); open(DISK + "/opt/evo-os/index.html", "w").write("1.3 desktop")
+    json.dump({"version": "1.3.0"}, open(DISK + "/opt/evo-os/version.json", "w"))
+    os.makedirs(DISK + "/var/lib/evo/system/pending")
+    open(DISK + "/var/lib/evo/prefs.json", "w").write('{"evo.wall": "x"}')
+    json.dump({"version": "1.3.9", "state": "trial"}, open(DISK + "/var/lib/evo/system/trial.json", "w"))
+    if installed:
+        json.dump({"version": installed}, open(DISK + "/var/lib/evo/system/installed.json", "w"))
+    if current:
+        os.makedirs(DISK + "/var/lib/evo/desktop/" + current)
+        json.dump({"version": current}, open(DISK + "/var/lib/evo/desktop/%s/version.json" % current, "w"))
+        json.dump({"current": current, "previous": "builtin"}, open(DISK + "/var/lib/evo/desktop/desktop.json", "w"))
+        os.symlink(current, DISK + "/var/lib/evo/desktop/current")
+def upgrade():
+    svc["INSTALL"].update(state="running", error="")
+    svc["_upgrade"]("/dev/test")
+    return svc["INSTALL"]["state"], svc["INSTALL"].get("error")
+ours = json.load(open(ROOT + "opt/evo-os/version.json"))["version"]
+make_disk(current="1.3.5")
+st, err = upgrade()
+sysd = DISK + "/var/lib/evo/system"
+backs = [d for d in os.listdir(sysd) if d.startswith("iso-backup-")]
+check("ISO upgrade replaces only the listed system files", st == "done" and all(
+    open(DISK + "/" + p).read() == "iso " + p for p in svc["upgrade_files"]()), err)
+check("ISO upgrade keeps home, settings and the Evo OS state",
+      open(DISK + "/home/%s/.evo/Preferences" % svc["USER"]).read() == "mine"
+      and open(DISK + "/var/lib/evo/prefs.json").read() == '{"evo.wall": "x"}')
+check("ISO upgrade backs up the old system files", len(backs) == 1 and all(
+    open(sysd + "/" + backs[0] + "/" + p).read() == "disk " + p for p in svc["upgrade_files"]()))
+check("ISO upgrade swaps in the new built-in desktop", open(DISK + "/opt/evo-os/index.html").read() == "old desktop"
+      and not any(n.startswith("evo-os.evo-") for n in os.listdir(DISK + "/opt")))
+info = json.load(open(DISK + "/var/lib/evo/desktop/desktop.json"))
+check("ISO upgrade switches from an older downloaded desktop to the built-in one",
+      info["current"] == "builtin" and not os.path.lexists(DISK + "/var/lib/evo/desktop/current"), info)
+check("ISO upgrade clears old pending and unconfirmed updates and records itself",
+      not os.path.exists(sysd + "/pending") and not os.path.exists(sysd + "/trial.json")
+      and json.load(open(sysd + "/installed.json"))["version"] == ours)
+make_disk(installed="9.0.0")
+st, err = upgrade()
+check("ISO upgrade refuses a disk whose system files are newer", st == "error" and "newer" in err
+      and open(DISK + "/usr/local/lib/evo/evo-setupd").read().startswith("disk "), err)
+make_disk(current="9.1.0")
+st, err = upgrade()
+check("ISO upgrade refuses a disk running a newer desktop", st == "error" and "newer" in err
+      and open(DISK + "/opt/evo-os/index.html").read() == "1.3 desktop", err)
+
 # --- release without system files (like 1.4.0) still works ---
 reset_desk()
-publish(version="1.4.6", extra=lambda m: m.pop("system"))
+publish(version="1.6.0", extra=lambda m: m.pop("system"))
 err = do_check(); st, e2 = do_install()
 check("release without system files installs the desktop only", err is None and st == "idle"
       and not os.path.exists(STATE + "/system/pending"), err or e2)

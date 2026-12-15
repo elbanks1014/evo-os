@@ -456,6 +456,9 @@ def api_install(b):
 # For copies of Evo OS from before system updates existed (1.3 and 1.4.0): their service can't
 # replace itself, so the 1.4.1 ISO brings the new system files. Only the files below change; the
 # account, /home (with Evo OS's settings) and /var/lib/evo stay as they are.
+LIVE = "/"   # the running ISO, where the new system files come from
+
+
 def upgrade_files():
     return dict(SYS_ALLOW, **{
         "usr/local/lib/evo/evo-sysguard": 0o755,
@@ -489,6 +492,31 @@ def _ver_of(path):
         return ""
 
 
+def _swap(a, b):
+    """Exchange two folders in one step (renameat2 RENAME_EXCHANGE), so b is never missing."""
+    import ctypes
+    libc = ctypes.CDLL(None, use_errno=True)
+    if libc.renameat2(-100, os.fsencode(a), -100, os.fsencode(b), 2) != 0:   # AT_FDCWD, RENAME_EXCHANGE
+        e = ctypes.get_errno()
+        raise OSError(e, os.strerror(e))
+    fd = os.open(os.path.dirname(b), os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def _sync_tree(top):
+    """Flush every file under top to disk."""
+    for d, _, fs in os.walk(top):
+        for n in fs:
+            fd = os.open(os.path.join(d, n), os.O_RDONLY)
+            try:
+                os.fsync(fd)
+            finally:
+                os.close(fd)
+
+
 def _upgrade(dev):
     mounted = False
     t = TARGET
@@ -501,9 +529,19 @@ def _upgrade(dev):
             raise Fail("This disk doesn't hold an installed Evo OS.")
         ours = _ver_of(WEB + "/version.json")
         theirs = _ver_of(t + "/opt/evo-os/version.json")
-        if _vtuple(theirs) > _vtuple(ours):
-            raise Fail("Evo OS on this disk (%s) is newer than this ISO (%s)." % (theirs, ours))
         sysd = t + "/var/lib/evo/system"
+        dd = t + "/var/lib/evo/desktop"
+        info = {}
+        try:
+            with open(dd + "/desktop.json") as f:
+                info = json.load(f)
+        except Exception:
+            pass
+        cur = str(info.get("current", "builtin"))
+        running = _ver_of(dd + "/" + cur + "/version.json") if re.fullmatch(r"\d+(\.\d+){1,3}", cur) else ""
+        newest = max((theirs, running, _ver_of(sysd + "/installed.json")), key=_vtuple)
+        if _vtuple(newest) > _vtuple(ours):
+            raise Fail("Evo OS on this disk (%s) is newer than this ISO (%s)." % (newest, ours))
         stamp = time.strftime("%Y%m%d-%H%M%S")
         back = sysd + "/iso-backup-" + stamp
         _step("Saving the current system files", 15)
@@ -513,7 +551,7 @@ def _upgrade(dev):
                 shutil.copy2(t + "/" + rel, back + "/" + rel)
         _step("Updating Evo OS system files", 35)
         for rel, mode in upgrade_files().items():
-            src, dest = "/" + rel, t + "/" + rel
+            src, dest = LIVE + rel, t + "/" + rel
             if not os.path.isfile(src):
                 raise Fail("This ISO is missing " + rel + ".")
             os.makedirs(os.path.dirname(dest), exist_ok=True)
@@ -528,20 +566,14 @@ def _upgrade(dev):
         shutil.rmtree(new, ignore_errors=True)
         shutil.rmtree(old, ignore_errors=True)
         shutil.copytree(WEB, new, symlinks=False)
+        _sync_tree(new)
         if os.path.isdir(t + "/opt/evo-os"):
-            os.rename(t + "/opt/evo-os", old)
-        os.rename(new, t + "/opt/evo-os")
-        shutil.rmtree(old, ignore_errors=True)
+            _swap(new, t + "/opt/evo-os")   # new now holds the old desktop
+            shutil.rmtree(new, ignore_errors=True)
+        else:
+            os.rename(new, t + "/opt/evo-os")
         # use this ISO's desktop if the one the disk runs is older
-        dd = t + "/var/lib/evo/desktop"
-        info = {}
-        try:
-            with open(dd + "/desktop.json") as f:
-                info = json.load(f)
-        except Exception:
-            pass
-        cur = info.get("current", "builtin")
-        if cur != "builtin" and _vtuple(_ver_of(dd + "/" + cur + "/version.json")) < _vtuple(ours):
+        if cur != "builtin" and _vtuple(running) < _vtuple(ours):
             if os.path.lexists(dd + "/current"):
                 os.remove(dd + "/current")
             info.update(current="builtin", previous=cur)
@@ -675,6 +707,20 @@ def _sys_needed(spec):
         if not same:
             out.append(e)
     return out
+
+
+def _sys_need(m, spec):
+    """The system files release m would change; none if they are older than what is installed."""
+    if not spec or not installed_system():
+        return []
+    try:
+        with open(SYS_INSTALLED) as f:
+            have = json.load(f).get("version")
+    except Exception:
+        have = None
+    if have and _vtuple(m["version"]) < _vtuple(have):
+        return []
+    return _sys_needed(spec)
 
 
 def _sys_failed(ver):
@@ -871,7 +917,7 @@ def _desk_check():
     if not re.fullmatch(r"[A-Za-z0-9._-]+\.tar\.gz", str(m.get("package", ""))) or not re.fullmatch(r"[0-9a-f]{64}", str(m.get("sha256", ""))):
         raise Fail("The Evo OS update information isn't valid.")
     spec = _sys_spec(m)
-    need = _sys_needed(spec) if spec and installed_system() else []
+    need = _sys_need(m, spec)
     have = _vtuple(desktop_version().get("version"))
     # newer desktop, or the same version whose system files aren't installed yet (and didn't fail)
     newer = _vtuple(m["version"]) > have or (bool(need) and _vtuple(m["version"]) == have
@@ -894,7 +940,7 @@ def _desk_install():
         os.makedirs(DESK_DIR, exist_ok=True)
         # system files first: if they can't be staged, nothing changes
         spec = _sys_spec(m)
-        need = _sys_needed(spec) if spec and installed_system() else []
+        need = _sys_need(m, spec)
         if need:
             DESK.update(step="Downloading Evo OS %s system files" % m["version"])
             _sys_stage(m, spec, need)
@@ -983,6 +1029,7 @@ def api_desktop(act):
         if not prev:
             raise Fail("There's no earlier version of Evo OS to go back to.")
         _desk_switch(prev)
+        shutil.rmtree(SYS_PEND, ignore_errors=True)   # don't apply the newer version's system files
         DESK.update(available=None)
         os.sync()
 
