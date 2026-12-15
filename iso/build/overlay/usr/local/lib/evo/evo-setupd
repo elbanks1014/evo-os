@@ -187,6 +187,8 @@ def state():
         "live": os.path.exists(SQUASH),
         "persistence_param": "persistence" in open("/proc/cmdline").read().split(),
         "disks": disks() if os.path.exists(SQUASH) else [],
+        "upgrades": evo_installs() if os.path.exists(SQUASH) else [],
+        "iso_version": _ver_of(WEB + "/version.json"),
         "interfaces": ifs,
         "wifi": wifi_list() if any(i["type"] == "wifi" for i in ifs) else [],
         "timezone": tz or "UTC",
@@ -450,6 +452,137 @@ def api_install(b):
     return {"message": "Installing"}
 
 
+# ---- Upgrade an Evo OS that is already on a disk, from this ISO (keeps files and settings) ----
+# For copies of Evo OS from before system updates existed (1.3 and 1.4.0): their service can't
+# replace itself, so the 1.4.1 ISO brings the new system files. Only the files below change; the
+# account, /home (with Evo OS's settings) and /var/lib/evo stay as they are.
+def upgrade_files():
+    return dict(SYS_ALLOW, **{
+        "usr/local/lib/evo/evo-sysguard": 0o755,
+        "etc/systemd/system/evo-setupd.service": 0o644,
+    })
+
+
+def evo_installs():
+    """Partitions holding an installed Evo OS (made by Evo Setup: ext4 labelled evo-root)."""
+    rc, out = run(["lsblk", "-J", "-b", "-o", "NAME,SIZE,TYPE,LABEL,FSTYPE,PKNAME,RO"])
+    found = []
+    if rc:
+        return found
+
+    def walk(ds):
+        for d in ds:
+            if d.get("type") == "part" and d.get("label") == "evo-root" and d.get("fstype") == "ext4" \
+                    and str(d.get("ro")) not in ("1", "True", "true"):
+                found.append({"dev": "/dev/" + d["name"], "disk": "/dev/" + (d.get("pkname") or ""),
+                              "size": int(d.get("size") or 0)})
+            walk(d.get("children") or [])
+    walk(json.loads(out).get("blockdevices", []))
+    return found
+
+
+def _ver_of(path):
+    try:
+        with open(path) as f:
+            return json.load(f).get("version", "")
+    except Exception:
+        return ""
+
+
+def _upgrade(dev):
+    mounted = False
+    t = TARGET
+    try:
+        _step("Checking Evo OS on the disk", 5)
+        os.makedirs(t, exist_ok=True)
+        _must(["mount", dev, t], "Mounting the disk")
+        mounted = True
+        if not os.path.isfile(t + "/usr/local/lib/evo/evo-setupd") or not os.path.isdir(t + "/home/" + USER):
+            raise Fail("This disk doesn't hold an installed Evo OS.")
+        ours = _ver_of(WEB + "/version.json")
+        theirs = _ver_of(t + "/opt/evo-os/version.json")
+        if _vtuple(theirs) > _vtuple(ours):
+            raise Fail("Evo OS on this disk (%s) is newer than this ISO (%s)." % (theirs, ours))
+        sysd = t + "/var/lib/evo/system"
+        stamp = time.strftime("%Y%m%d-%H%M%S")
+        back = sysd + "/iso-backup-" + stamp
+        _step("Saving the current system files", 15)
+        for rel in upgrade_files():
+            if os.path.isfile(t + "/" + rel):
+                os.makedirs(os.path.dirname(back + "/" + rel), exist_ok=True)
+                shutil.copy2(t + "/" + rel, back + "/" + rel)
+        _step("Updating Evo OS system files", 35)
+        for rel, mode in upgrade_files().items():
+            src, dest = "/" + rel, t + "/" + rel
+            if not os.path.isfile(src):
+                raise Fail("This ISO is missing " + rel + ".")
+            os.makedirs(os.path.dirname(dest), exist_ok=True)
+            with open(src, "rb") as a, open(dest + ".evo-new", "wb") as b:
+                shutil.copyfileobj(a, b)
+                b.flush()
+                os.fsync(b.fileno())
+            os.chmod(dest + ".evo-new", mode)
+            os.replace(dest + ".evo-new", dest)
+        _step("Updating the Evo OS desktop", 60)
+        new, old = t + "/opt/evo-os.evo-new", t + "/opt/evo-os.evo-old"
+        shutil.rmtree(new, ignore_errors=True)
+        shutil.rmtree(old, ignore_errors=True)
+        shutil.copytree(WEB, new, symlinks=False)
+        if os.path.isdir(t + "/opt/evo-os"):
+            os.rename(t + "/opt/evo-os", old)
+        os.rename(new, t + "/opt/evo-os")
+        shutil.rmtree(old, ignore_errors=True)
+        # use this ISO's desktop if the one the disk runs is older
+        dd = t + "/var/lib/evo/desktop"
+        info = {}
+        try:
+            with open(dd + "/desktop.json") as f:
+                info = json.load(f)
+        except Exception:
+            pass
+        cur = info.get("current", "builtin")
+        if cur != "builtin" and _vtuple(_ver_of(dd + "/" + cur + "/version.json")) < _vtuple(ours):
+            if os.path.lexists(dd + "/current"):
+                os.remove(dd + "/current")
+            info.update(current="builtin", previous=cur)
+            with open(dd + "/desktop.json.tmp", "w") as f:
+                json.dump(info, f)
+            os.replace(dd + "/desktop.json.tmp", dd + "/desktop.json")
+        _step("Finishing", 90)
+        os.makedirs(sysd, exist_ok=True)
+        for leftover in ("pending", "trial.json"):   # older half-finished updates don't apply any more
+            p = sysd + "/" + leftover
+            shutil.rmtree(p, ignore_errors=True) if os.path.isdir(p) else (os.path.exists(p) and os.remove(p))
+        for name, data in (("installed.json", {"version": ours, "time": int(time.time()), "via": "iso"}),
+                           ("result.json", {"version": ours, "ok": True, "time": int(time.time()), "via": "iso",
+                                            "from": theirs, "backup": os.path.basename(back)})):
+            with open(sysd + "/" + name, "w") as f:
+                json.dump(data, f)
+        os.sync()
+        INSTALL.update(state="done", step="Done", pct=100, kind="upgrade", version=ours, previous=theirs)
+    except Fail as e:
+        INSTALL.update(state="error", error=str(e))
+    except Exception as e:
+        INSTALL.update(state="error", error="Upgrading failed: " + str(e)[:200])
+    finally:
+        if mounted:
+            os.sync()
+            run(["umount", t])
+
+
+def api_upgrade(b):
+    if not os.path.exists(SQUASH):
+        raise Fail("Start Evo OS from the ISO to upgrade it.")
+    dev = b.get("dev", "")
+    if dev not in [d["dev"] for d in evo_installs()]:
+        raise Fail("No installed Evo OS was found on that disk.")
+    if INSTALL["state"] == "running":
+        raise Fail("Install is already running.")
+    INSTALL.update(state="running", step="Starting", pct=1, error="", kind="upgrade")
+    threading.Thread(target=_upgrade, args=(dev,), daemon=True).start()
+    return {"message": "Upgrading"}
+
+
 def api_finish(b):
     os.makedirs(STATE, exist_ok=True)
     open(DONE, "w").close()
@@ -479,6 +612,181 @@ FEED_CONF = "/etc/evo/update.json"
 PUBKEY = "/usr/local/lib/evo/release-key.pub"
 MAX_PKG = 300 * 1024 * 1024
 DESK = {"state": "idle", "step": "", "pct": 0, "error": "", "available": None, "last_check": 0}
+
+# Evo OS system files (the service, the window manager, Evo Setup) can come with a desktop release.
+# Only the files in SYS_ALLOW, with exactly these modes, are accepted; anything else rejects the whole
+# update. evo-setupd only stages them (checked against the signed hashes); evo-sysguard installs them
+# at the next start, before this service runs, and puts the old ones back if this service then
+# doesn't come up. See evo-sysguard.
+SYS_DIR = STATE + "/system"
+SYS_PEND = SYS_DIR + "/pending"
+SYS_TRIAL = SYS_DIR + "/trial.json"
+SYS_RESULT = SYS_DIR + "/result.json"
+SYS_INSTALLED = SYS_DIR + "/installed.json"
+SYS_ALLOW = {
+    "usr/local/lib/evo/evo-setupd": 0o755,
+    "usr/local/bin/evo-manager": 0o755,
+    "opt/evo-setup/index.html": 0o644,
+}
+SYS_MAX = 20 * 1024 * 1024
+SYS_ROOT = "/"
+
+
+def _sha_file(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 16), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _sys_spec(m):
+    """The signed manifest's system section, checked; None if the release has none."""
+    s = m.get("system")
+    if s is None:
+        return None
+    bad = Fail("The Evo OS update information isn't valid.")
+    if not isinstance(s, dict) or not re.fullmatch(r"[A-Za-z0-9._-]+\.tar\.gz", str(s.get("package", ""))) \
+            or not re.fullmatch(r"[0-9a-f]{64}", str(s.get("sha256", ""))) \
+            or not isinstance(s.get("size"), int) or not 0 < s["size"] <= SYS_MAX:
+        raise bad
+    files, seen = s.get("files"), set()
+    if not isinstance(files, list) or not files:
+        raise bad
+    for e in files:
+        if not isinstance(e, dict) or set(e) != {"path", "sha256", "mode"}:
+            raise bad
+        if e["path"] not in SYS_ALLOW or e["mode"] != SYS_ALLOW[e["path"]] or e["path"] in seen \
+                or not re.fullmatch(r"[0-9a-f]{64}", str(e["sha256"])):
+            raise Fail("This update wants to change a part of Evo OS it isn't allowed to, so it wasn't installed.")
+        seen.add(e["path"])
+    return s
+
+
+def _sys_needed(spec):
+    """The files of a system section that differ from what is installed."""
+    out = []
+    for e in (spec or {}).get("files", []):
+        cur = SYS_ROOT + e["path"]
+        try:
+            same = os.path.isfile(cur) and _sha_file(cur) == e["sha256"]
+        except Exception:
+            same = False
+        if not same:
+            out.append(e)
+    return out
+
+
+def _sys_failed(ver):
+    try:
+        with open(SYS_RESULT) as f:
+            r = json.load(f)
+        return r.get("version") == ver and not r.get("ok")
+    except Exception:
+        return False
+
+
+def _download(url, size, sha, dest, pct0=5, pct1=75):
+    req = urllib.request.Request(url, headers={"User-Agent": "Evo-OS-Update/1"})
+    h, got = hashlib.sha256(), 0
+    with urllib.request.urlopen(req, timeout=60) as r, open(dest, "wb") as out:
+        while True:
+            chunk = r.read(1 << 16)
+            if not chunk:
+                break
+            got += len(chunk)
+            if got > size:
+                raise Fail("The update is larger than expected.")
+            h.update(chunk)
+            out.write(chunk)
+            DESK["pct"] = pct0 + got * (pct1 - pct0) // size
+    if got != size or h.hexdigest() != sha:
+        raise Fail("The download didn't match the signed update. Try again.")
+
+
+def _sys_stage(m, spec, need):
+    """Download the system package, check every file against the signed list and stage it."""
+    os.makedirs(SYS_DIR, exist_ok=True)
+    pkg = SYS_DIR + "/download.tar.gz"
+    tmp = SYS_DIR + "/.pending.new"
+    shutil.rmtree(tmp, ignore_errors=True)
+    try:
+        _download(urljoin(m["url"], spec["package"]), spec["size"], spec["sha256"], pkg, 5, 15)
+        want = {e["path"]: e for e in spec["files"]}
+        got = set()
+        with tarfile.open(pkg, "r:gz") as t:
+            for mem in t.getmembers():
+                # only regular files with exactly the listed names: no links, folders, ../ or /
+                if not mem.isfile() or mem.name not in want or mem.name in got or mem.size > SYS_MAX:
+                    raise Fail("The system update package isn't valid, so it wasn't installed.")
+                got.add(mem.name)
+                data = t.extractfile(mem).read()
+                if hashlib.sha256(data).hexdigest() != want[mem.name]["sha256"]:
+                    raise Fail("The download didn't match the signed update. Try again.")
+                if mem.name in {e["path"] for e in need}:
+                    dest = os.path.join(tmp, "files", mem.name)
+                    os.makedirs(os.path.dirname(dest), exist_ok=True)
+                    with open(dest, "wb") as f:
+                        f.write(data)
+                        f.flush()
+                        os.fsync(f.fileno())
+        if got != set(want):
+            raise Fail("The system update package isn't valid, so it wasn't installed.")
+        with open(tmp + "/stage.json", "w") as f:
+            json.dump({"version": m["version"], "files": need}, f)
+            f.flush()
+            os.fsync(f.fileno())
+        shutil.rmtree(SYS_PEND, ignore_errors=True)
+        os.rename(tmp, SYS_PEND)
+        tmp = None
+    finally:
+        if tmp:
+            shutil.rmtree(tmp, ignore_errors=True)
+        if os.path.exists(pkg):
+            os.remove(pkg)
+
+
+def sys_state():
+    def rd(p):
+        try:
+            with open(p) as f:
+                return json.load(f)
+        except Exception:
+            return None
+    pend = rd(SYS_PEND + "/stage.json")
+    return {"pending": (pend or {}).get("version"), "trial": (rd(SYS_TRIAL) or {}).get("version"),
+            "installed": (rd(SYS_INSTALLED) or {}).get("version"), "result": rd(SYS_RESULT)}
+
+
+def _sys_confirm():
+    """Health check after a system update: once this service answers, keep the new files."""
+    for _ in range(30):
+        time.sleep(1)
+        try:
+            req = urllib.request.Request("http://127.0.0.1:%d/api/state" % PORT,
+                                         headers={"X-Evo": "1", "Host": "127.0.0.1"})
+            with urllib.request.urlopen(req, timeout=10) as r:
+                if r.status != 200:
+                    continue
+        except Exception:
+            continue
+        try:
+            with open(SYS_TRIAL) as f:
+                t = json.load(f)
+        except Exception:
+            return
+        if t.get("state") != "trial":
+            return
+        for path, data in ((SYS_INSTALLED, {"version": t.get("version"), "time": int(time.time())}),
+                           (SYS_RESULT, {"version": t.get("version"), "ok": True, "time": int(time.time())})):
+            with open(path + ".tmp", "w") as f:
+                json.dump(data, f)
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(path + ".tmp", path)
+        os.remove(SYS_TRIAL)
+        os.sync()
+        return
 
 
 def web_root():
@@ -562,8 +870,13 @@ def _desk_check():
         raise Fail("The Evo OS update information isn't valid.")
     if not re.fullmatch(r"[A-Za-z0-9._-]+\.tar\.gz", str(m.get("package", ""))) or not re.fullmatch(r"[0-9a-f]{64}", str(m.get("sha256", ""))):
         raise Fail("The Evo OS update information isn't valid.")
-    newer = _vtuple(m["version"]) > _vtuple(desktop_version().get("version"))
-    DESK.update(available=dict(m, url=urljoin(feed, m["package"])) if newer else None,
+    spec = _sys_spec(m)
+    need = _sys_needed(spec) if spec and installed_system() else []
+    have = _vtuple(desktop_version().get("version"))
+    # newer desktop, or the same version whose system files aren't installed yet (and didn't fail)
+    newer = _vtuple(m["version"]) > have or (bool(need) and _vtuple(m["version"]) == have
+                                              and not _sys_failed(m["version"]))
+    DESK.update(available=dict(m, url=urljoin(feed, m["package"]), system_files=len(need)) if newer else None,
                 last_check=int(time.time() * 1000), error="")
 
 
@@ -571,29 +884,24 @@ def _desk_install():
     m = DESK.get("available")
     DESK.update(state="installing", step="Downloading Evo OS " + (m or {}).get("version", ""), pct=5, error="")
     tmp = None
+    staged = False
     try:
         if not m:
             raise Fail("There's no Evo OS update to install.")
         size = int(m.get("size") or 0)
         if not 0 < size <= MAX_PKG:
             raise Fail("The update is larger than expected.")
-        req = urllib.request.Request(m["url"], headers={"User-Agent": "Evo-OS-Update/1"})
         os.makedirs(DESK_DIR, exist_ok=True)
+        # system files first: if they can't be staged, nothing changes
+        spec = _sys_spec(m)
+        need = _sys_needed(spec) if spec and installed_system() else []
+        if need:
+            DESK.update(step="Downloading Evo OS %s system files" % m["version"])
+            _sys_stage(m, spec, need)
+            staged = True
+            DESK.update(step="Downloading Evo OS " + m["version"])
         pkg = DESK_DIR + "/download.tar.gz"
-        h, got = hashlib.sha256(), 0
-        with urllib.request.urlopen(req, timeout=60) as r, open(pkg, "wb") as out:
-            while True:
-                chunk = r.read(1 << 16)
-                if not chunk:
-                    break
-                got += len(chunk)
-                if got > size:
-                    raise Fail("The update is larger than expected.")
-                h.update(chunk)
-                out.write(chunk)
-                DESK["pct"] = 5 + got * 70 // size
-        if got != size or h.hexdigest() != m["sha256"]:
-            raise Fail("The download didn't match the signed update. Try again.")
+        _download(m["url"], size, m["sha256"], pkg, 15 if need else 5, 75)
         DESK.update(step="Installing Evo OS " + m["version"], pct=80)
         ver = m["version"]
         tmp = DESK_DIR + "/." + ver + ".new"
@@ -626,6 +934,8 @@ def _desk_install():
     finally:
         if tmp:
             shutil.rmtree(tmp, ignore_errors=True)
+        if DESK["state"] == "error" and staged:   # the desktop didn't install: don't apply its system files either
+            shutil.rmtree(SYS_PEND, ignore_errors=True)
         os.sync()
 
 
@@ -659,7 +969,7 @@ def desktop_state():
     prev_ok = prev == "builtin" or (prev and os.path.isfile(DESK_DIR + "/" + prev + "/index.html"))
     v = desktop_version()
     return dict(DESK, version=v.get("version"), name=v.get("name", ""), feed=bool(_feed()),
-                previous=prev if prev_ok else None)
+                previous=prev if prev_ok else None, system=sys_state())
 
 
 def api_desktop(act):
@@ -726,7 +1036,8 @@ def set_auto_updates(on):
 
 
 def restart_needed():
-    if os.path.exists("/run/reboot-required") or os.path.exists("/var/run/reboot-required"):
+    if os.path.exists("/run/reboot-required") or os.path.exists("/var/run/reboot-required") \
+            or os.path.isfile(SYS_PEND + "/stage.json"):
         return True
     try:
         newest = os.path.basename(os.path.realpath("/vmlinuz"))[len("vmlinuz-"):]
@@ -870,7 +1181,7 @@ def api_unlock(b):
 
 
 SETUP_API = {"network": api_network, "time": api_time, "account": api_account,
-             "install": api_install, "finish": api_finish, "reboot": api_reboot}
+             "install": api_install, "upgrade": api_upgrade, "finish": api_finish, "reboot": api_reboot}
 
 
 class H(BaseHTTPRequestHandler):
@@ -978,4 +1289,7 @@ class H(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    ThreadingHTTPServer(("127.0.0.1", PORT), H).serve_forever()
+    srv = ThreadingHTTPServer(("127.0.0.1", PORT), H)
+    if os.path.exists(SYS_TRIAL):
+        threading.Thread(target=_sys_confirm, daemon=True).start()
+    srv.serve_forever()

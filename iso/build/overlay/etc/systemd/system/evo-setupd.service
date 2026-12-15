@@ -4,6 +4,8 @@ After=NetworkManager.service systemd-timedated.service
 Wants=NetworkManager.service
 
 [Service]
+# installs a staged Evo OS system update, or puts the old files back if the last one didn't start
+ExecStartPre=-/usr/bin/python3 /usr/local/lib/evo/evo-sysguard
 ExecStart=/usr/bin/python3 /usr/local/lib/evo/evo-setupd
 Restart=always
 RestartSec=1

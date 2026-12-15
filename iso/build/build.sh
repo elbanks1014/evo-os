@@ -66,7 +66,7 @@ rm -rf config/includes.chroot/opt/evo-os
 cp -r "$SRC/bundle" config/includes.chroot/opt/evo-os
 cp -r "$SRC/overlay/." config/includes.chroot/
 chmod +x config/includes.chroot/etc/skel/.xinitrc
-chmod +x config/includes.chroot/usr/local/bin/evo-manager
+chmod +x config/includes.chroot/usr/local/bin/evo-manager config/includes.chroot/usr/local/lib/evo/evo-sysguard
 mkdir -p config/hooks/normal config/includes.chroot/etc/systemd/system/getty@tty1.service.d
 cat > config/hooks/normal/9000-evo-user.hook.chroot <<'HK'
 #!/bin/sh

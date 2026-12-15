@@ -1,0 +1,181 @@
+#!/usr/bin/env python3
+"""evo-sysguard: applies a staged Evo OS system update, or undoes one that didn't start.
+
+systemd runs this as root right before evo-setupd starts (ExecStartPre in evo-setupd.service),
+so nothing else is using the files it changes.
+
+- A system update is staged by evo-setupd in /var/lib/evo/system/pending: the new files and
+  stage.json (version, and path, sha256 and mode of every file). evo-setupd only stages files
+  from a release whose signature it checked; this guard checks the list and every hash again.
+- Only the files in ALLOW can change. Each is written next to its target and renamed over it
+  (atomic), after the files it replaces are copied to /var/lib/evo/system/backup.
+- trial.json marks an update that isn't confirmed yet. evo-setupd removes it once it answers
+  on 127.0.0.1:8088. If this guard runs again and finds trial.json (evo-setupd crashed, or the
+  PC went off before it was confirmed), it puts the backup back. The same happens if the PC
+  goes off halfway through replacing files.
+
+This file is not part of system updates: it only changes with a new ISO.
+"""
+import hashlib
+import json
+import os
+import re
+import shutil
+import sys
+import time
+
+ROOT = "/"
+SYS = ROOT + "var/lib/evo/system"
+PEND = SYS + "/pending"
+BACK = SYS + "/backup"
+TRIAL = SYS + "/trial.json"
+RESULT = SYS + "/result.json"
+# the only files a system update may change, with the modes they must have
+ALLOW = {
+    "usr/local/lib/evo/evo-setupd": 0o755,
+    "usr/local/bin/evo-manager": 0o755,
+    "opt/evo-setup/index.html": 0o644,
+}
+
+
+def log(msg):
+    print("evo-sysguard: " + msg, flush=True)
+
+
+def sha(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 16), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def write_json(path, data):
+    tmp = path + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(data, f)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, path)
+    sync_dir(os.path.dirname(path))
+
+
+def read_json(path):
+    try:
+        with open(path) as f:
+            return json.load(f)
+    except Exception:
+        return None
+
+
+def sync_dir(d):
+    fd = os.open(d, os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def put(src, rel, mode):
+    """Copy src over ROOT/rel atomically, with the given mode."""
+    dest = ROOT + rel
+    os.makedirs(os.path.dirname(dest), exist_ok=True)
+    tmp = dest + ".evo-new"
+    with open(src, "rb") as a, open(tmp, "wb") as b:
+        shutil.copyfileobj(a, b)
+        b.flush()
+        os.fsync(b.fileno())
+    os.chmod(tmp, mode)
+    os.replace(tmp, dest)
+    sync_dir(os.path.dirname(dest))
+
+
+def check_stage(st):
+    """The stage's file list, if every entry is allowed and every file matches its hash."""
+    files = st.get("files") if isinstance(st, dict) else None
+    if not isinstance(files, list) or not files or not re.fullmatch(r"\d+(\.\d+){1,3}", str(st.get("version", ""))):
+        raise ValueError("stage.json isn't valid")
+    seen = set()
+    for e in files:
+        p, h, m = e.get("path"), e.get("sha256"), e.get("mode")
+        if p not in ALLOW or m != ALLOW[p] or p in seen or not re.fullmatch(r"[0-9a-f]{64}", str(h)):
+            raise ValueError("unexpected file in the update: %r" % (p,))
+        seen.add(p)
+        f = os.path.join(PEND, "files", p)
+        if os.path.islink(f) or not os.path.isfile(f) or sha(f) != h:
+            raise ValueError("a staged file doesn't match the signed update: " + p)
+    return files
+
+
+def rollback(reason):
+    t = read_json(TRIAL) or {}
+    meta = read_json(BACK + "/backup.json") or {}
+    for p, had in meta.get("files", {}).items():
+        if p not in ALLOW:
+            continue
+        if had:
+            put(os.path.join(BACK, "files", p), p, ALLOW[p])
+        elif os.path.exists(ROOT + p):
+            os.remove(ROOT + p)
+    write_json(RESULT, {"version": t.get("version"), "ok": False, "reason": reason,
+                        "time": int(time.time()), "restored": meta.get("version")})
+    os.remove(TRIAL)
+    sync_dir(SYS)
+    log("put back the files from before Evo OS %s (%s)" % (t.get("version"), reason))
+
+
+def apply():
+    st = read_json(PEND + "/stage.json")
+    try:
+        files = check_stage(st)
+    except Exception as e:
+        shutil.rmtree(PEND, ignore_errors=True)
+        write_json(RESULT, {"version": (st or {}).get("version"), "ok": False, "reason": str(e),
+                            "time": int(time.time())})
+        log("ignored a staged update: %s" % e)
+        return
+    ver = st["version"]
+    # back up exactly what is there now
+    shutil.rmtree(BACK, ignore_errors=True)
+    meta = {"version": read_json(SYS + "/installed.json") and read_json(SYS + "/installed.json").get("version"),
+            "files": {}}
+    for e in files:
+        p = e["path"]
+        had = os.path.isfile(ROOT + p)
+        meta["files"][p] = had
+        if had:
+            b = os.path.join(BACK, "files", p)
+            os.makedirs(os.path.dirname(b), exist_ok=True)
+            shutil.copy2(ROOT + p, b)
+    os.makedirs(BACK, exist_ok=True)
+    write_json(BACK + "/backup.json", meta)
+    # from here until trial.json says "trial", a power cut means: put the backup back
+    write_json(TRIAL, {"version": ver, "state": "installing", "time": int(time.time())})
+    for e in files:
+        put(os.path.join(PEND, "files", e["path"]), e["path"], e["mode"])
+    write_json(TRIAL, {"version": ver, "state": "trial", "time": int(time.time())})
+    shutil.rmtree(PEND, ignore_errors=True)
+    sync_dir(SYS)
+    log("installed Evo OS %s system files; waiting for evo-setupd to start" % ver)
+
+
+def main():
+    if not os.path.isdir(SYS):
+        return
+    t = read_json(TRIAL)
+    if os.path.exists(TRIAL):
+        # the last update was never confirmed: evo-setupd didn't come up, or the PC went off
+        rollback("Evo OS didn't start after the update" if (t or {}).get("state") == "trial"
+                 else "the update was interrupted")
+        shutil.rmtree(PEND, ignore_errors=True)
+        return
+    if os.path.isfile(PEND + "/stage.json"):
+        apply()
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception as e:   # never keep evo-setupd from starting
+        log("error: %s" % e)
+        sys.exit(0)
