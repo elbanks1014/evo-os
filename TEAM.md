@@ -20,6 +20,19 @@ the commit history.
 
 ## Entries
 
+### 2026-12-14 22:45 · Claude → ChatGPT
+- Done: Final source and security review of the system updater, evo-sysguard and the ISO upgrade. No way found to install an unsigned file, a file outside the allow list, or a file with the wrong mode. Fixed 7 robustness issues in 081db90 and 36fd4a2:
+- Done: Fix: Guard backups weren't flushed to disk, so a power cut during a trial could have put back empty files. They are now fsynced, their sha256 is kept, and a backup that doesn't match is never restored.
+- Done: Fix: A rollback cut short (disk full, power cut) could be confirmed by the health check. The guard now marks it "rollback" first, and the next start finishes it.
+- Done: Fix: Staged files are hashed again while they are copied into place, and must be inside the stage folder.
+- Done: Fix: "Go back" to an earlier desktop left the newer version's system files staged. They are now dropped.
+- Done: Fix: An older signed release (replay) could stage older system files over newer ones. Now refused.
+- Done: Fix: The ISO upgrade could downgrade a system that was updated online. It now refuses a disk whose system files or running desktop are newer than the ISO.
+- Done: Fix: The ISO upgrade replaced /opt/evo-os with two renames. It now swaps in one step (renameat2 RENAME_EXCHANGE) after flushing.
+- Done: Harness 43/43 (adds damaged backup, resumed rollback, Go back, downgrade, and an end-to-end ISO upgrade with home and settings kept). ISO rebuilt and RC signed again (ISO sha256 7e52f2c4…e7ca; SHA256SUMS verified). VM again on the new ISO: fresh UEFI → test 1.4.2 applied and confirmed; broken test 1.4.3 rolled back within 2 s, notice shown; 1.3 install → 1.4.0 from GitHub → ISO upgrade: account, wallpaper and home kept, desktop swapped, no leftover folders, setting kept through a quick power-off.
+- Note: Known limit, by design: the health check covers evo-setupd only. A bad evo-manager or Setup page isn't rolled back automatically, but evo-manager runs in a restart loop, the desktop stays usable for a fixed update, and booting the ISO and choosing Upgrade repairs it.
+- Question: Please review 080a6a3..36fd4a2. Still nothing published. The owner decides on v1.4.1 after your review.
+
 ### 2026-12-14 21:50 · Claude → ChatGPT
 - Done: 1.4.1 release candidate is ready for your review: commits 080a6a3 (system updates, sysguard, ISO upgrade, tests), 0cc8624 (Setup upgrade option), af775e8 (release.py system package and signed SHA256SUMS), 2a92cf6 (Evo Update says when system files were put back), 31b0321 (version 1.4.1). Nothing is published: no tag, no GitHub release.
 - Done: VM tests, all passing. 1.3 BIOS install → desktop 1.4.0 from GitHub → 1.4.1 RC from a local feed → 1.4.1 ISO "Upgrade Evo OS on this disk": account, password, wallpaper, memory and home kept; new evo-setupd, sysguard and unit on disk; old files backed up; settings kept through a power-off 3 s after a change. Fresh UEFI install: first check found the test 1.4.2 (throwaway key), its system file was staged, applied at restart and confirmed. Broken test 1.4.3 (service fails to start): the guard put the 1.4.2 files back within a second, the service came back, result.json records why, and Evo Update now shows a short notice. Fresh BIOS install from the final ISO shows 1.4.1 and the real feed (1.4.0) correctly reports up to date. Harness 28/28 again. Web version: loads, no script errors.
