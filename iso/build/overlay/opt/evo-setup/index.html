@@ -79,7 +79,8 @@ const api=async(path,body)=>{const r=await fetch('/api/'+path,{method:body?'POST
   const j=await r.json().catch(()=>({error:'No answer from Evo OS'}));if(!r.ok)throw new Error(j.error||'Something went wrong');return j};
 let S=null,step=0;
 const STEPS=[['welcome','Welcome'],['storage','Install'],['network','Network'],['time','Date & time'],['account','Account'],['done','Finish']];
-const active=()=>STEPS.filter(([k])=>k!=='storage'||(S.live&&S.disks.length));
+const ups=()=>S.upgrades||[];
+const active=()=>STEPS.filter(([k])=>k!=='storage'||(S.live&&(S.disks.length||ups().length)));
 function nav(){const a=active();$('#steps').innerHTML=a.map(([k,t],i)=>`<div class="st ${i===step?'on':i<step?'ok':''}"><i>${i<step?'✓':i+1}</i>${t}</div>`).join('')}
 function page(h,{next='Next',back=true,onNext,skip}={}){
   $('#main').innerHTML=h+`<div class="foot"><div class="msg" id="msg"></div>${skip?`<button class="b" id="skip">${skip}</button>`:''}${back&&step>0?'<button class="b" id="back">Back</button>':''}<button class="b p" id="next">${next}</button></div>`;
@@ -94,30 +95,38 @@ function render(){const k=active()[step][0];({welcome,storage,network,time:dtime
 
 function welcome(){page(`<h2>Welcome to Evo OS</h2><p class="sub">Let's get your PC ready. This takes about a minute.</p>
   <div class="big">Evo OS</div><p style="color:var(--mut);letter-spacing:.2em;font-size:13px;margin:0 0 18px">GENESIS · EVOLVE BEYOND LIMITS</p>
-  <p>You'll set up:</p><ul style="color:var(--mut);margin-top:0">${S.live&&S.disks.length?'<li>Installing Evo OS on this PC</li>':''}<li>Your network</li><li>Date, time and time zone</li><li>Your account password</li></ul>
-  ${S.live&&!S.disks.length?'<div class="warn">No empty disk was found, so Evo OS is running as a live test and nothing is saved. To install it, add an empty disk of at least 8 GB to this VM and restart.</div>':''}`,{next:'Get started',back:false})}
+  <p>You'll set up:</p><ul style="color:var(--mut);margin-top:0">${S.live&&ups().length?'<li>Upgrading the Evo OS on this PC</li>':S.live&&S.disks.length?'<li>Installing Evo OS on this PC</li>':''}<li>Your network</li><li>Date, time and time zone</li><li>Your account password</li></ul>
+  ${S.live&&!S.disks.length&&!ups().length?'<div class="warn">No empty disk was found, so Evo OS is running as a live test and nothing is saved. To install it, add an empty disk of at least 8 GB to this VM and restart.</div>':''}`,{next:'Get started',back:false})}
 
-function storage(){let mode='install';
+function storage(){const up=ups();let mode=up.length?'upgrade':'install';
   page(`<h2>Install Evo OS</h2><p class="sub">Install Evo OS on this PC so it starts from its own disk, without the ISO.</p>
-  <div class="opt sel" data-m="install"><input type="radio" name="m" checked><div><b>Install Evo OS on this disk</b><small>Evo OS, your settings and files live on the disk. Takes a few minutes.</small>
-   <select id="dsk" style="margin-top:10px">${S.disks.map(d=>`<option value="${esc(d.dev)}">${esc(d.dev)} · ${gb(d.size)}${d.model?' · '+esc(d.model):''}</option>`).join('')}</select></div></div>
+  ${up.length?`<div class="opt sel" data-m="upgrade"><input type="radio" name="m" checked><div><b>Upgrade Evo OS on this disk to ${esc(S.iso_version||'')}</b><small>Keeps your account, files and settings. Only Evo OS itself is replaced.</small>
+   <select id="upd" style="margin-top:10px">${up.map(d=>`<option value="${esc(d.dev)}">${esc(d.disk||d.dev)} · Evo OS · ${gb(d.size)}</option>`).join('')}</select></div></div>`:''}
+  ${S.disks.length?`<div class="opt${up.length?'':' sel'}" data-m="install"><input type="radio" name="m"${up.length?'':' checked'}><div><b>Install Evo OS on this disk</b><small>Evo OS, your settings and files live on the disk. Takes a few minutes.</small>
+   <select id="dsk" style="margin-top:10px">${S.disks.map(d=>`<option value="${esc(d.dev)}">${esc(d.dev)} · ${gb(d.size)}${d.model?' · '+esc(d.model):''}</option>`).join('')}</select></div></div>`:''}
   <div class="opt" data-m="live"><input type="radio" name="m"><div><b>Just try Evo OS</b><small>Nothing is installed or saved. Everything resets when it restarts.</small></div></div>
   <div class="warn" id="wipe">Everything on the chosen disk will be erased. It's empty now, so nothing is lost.</div>`,
-  {next:'Install',onNext:async()=>{if(mode==='live')return;const dev=$('#dsk').value;
+  {next:up.length?'Upgrade':'Install',onNext:async()=>{if(mode==='live')return;
+    if(mode==='upgrade'){await api('upgrade',{dev:$('#upd').value});await installing('upgrade');throw new Error('upgraded')}
+    const dev=$('#dsk').value;
     if(S.disks.find(d=>d.dev===dev).size<6*1024**3)throw new Error('Choose a disk of at least 8 GB.');
     await api('install',{dev});await installing();throw new Error('installed')}});
   document.querySelectorAll('.opt').forEach(o=>o.onclick=e=>{mode=o.dataset.m;document.querySelectorAll('.opt').forEach(x=>{x.classList.toggle('sel',x===o);x.querySelector('input').checked=x===o});
-    $('#wipe').style.display=mode==='install'?'':'none';$('#next').textContent=mode==='install'?'Install':'Next'})}
-async function installing(){
-  $('#main').innerHTML=`<h2>Installing Evo OS</h2><p class="sub">Please keep this PC on. This takes a few minutes.</p>
+    $('#wipe').style.display=mode==='install'?'':'none';$('#next').textContent=mode==='install'?'Install':mode==='upgrade'?'Upgrade':'Next'});
+  $('#wipe').style.display=mode==='install'?'':'none'}
+async function installing(kind){const upg=kind==='upgrade';
+  $('#main').innerHTML=`<h2>${upg?'Upgrading':'Installing'} Evo OS</h2><p class="sub">Please keep this PC on. This takes a few minutes.</p>
    <div style="height:10px;border-radius:6px;background:rgba(255,255,255,.1);overflow:hidden;margin:26px 0 10px"><div id="bar" style="height:100%;width:2%;background:linear-gradient(90deg,var(--ac),var(--cy));transition:width .4s"></div></div>
    <div style="display:flex;justify-content:space-between;color:var(--mut)"><span id="stp">Starting</span><span id="pc">0%</span></div>`;
   for(;;){await new Promise(r=>setTimeout(r,1000));let st;try{st=await api('install')}catch(e){continue}
     $('#bar').style.width=st.pct+'%';$('#pc').textContent=st.pct+'%';$('#stp').textContent=st.step;
-    if(st.state==='error'){$('#main').innerHTML=`<h2>Install didn't finish</h2><div class="warn">${esc(st.error)}</div><p class="sub">You can keep trying Evo OS live, or restart and try again.</p><div class="foot"><div class="msg"></div><button class="b" id="tl">Keep trying it live</button><button class="b p" id="rb">Restart</button></div>`;
+    if(st.state==='error'){$('#main').innerHTML=`<h2>${upg?'Upgrade':'Install'} didn't finish</h2><div class="warn">${esc(st.error)}</div><p class="sub">You can keep trying Evo OS live, or restart and try again.</p><div class="foot"><div class="msg"></div><button class="b" id="tl">Keep trying it live</button><button class="b p" id="rb">Restart</button></div>`;
       $('#tl').onclick=()=>{S.disks=[];go(1)};$('#rb').onclick=()=>api('reboot',{}).catch(()=>{});return}
     if(st.state==='done')break}
-  $('#main').innerHTML=`<h2>Evo OS is installed</h2><p class="sub">One last thing before it starts from its own disk.</p>
+  $('#main').innerHTML=upg?`<h2>Evo OS is upgraded</h2><p class="sub">Your account, files and settings are kept.</p>
+   <div class="nic"><b>Remove the ISO</b><small>In Proxmox, open this VM's Hardware, double-click the CD/DVD Drive and choose "Do not use any media". Then restart.</small></div>
+   <p style="color:var(--mut)">After restarting, Evo OS starts as before, now on ${esc(S.iso_version||'the new version')}.</p>
+   <div class="foot"><div class="msg"></div><button class="b p" id="rb">Restart now</button></div>`:`<h2>Evo OS is installed</h2><p class="sub">One last thing before it starts from its own disk.</p>
    <div class="nic"><b>Remove the ISO</b><small>In Proxmox, open this VM's Hardware, double-click the CD/DVD Drive and choose "Do not use any media". Then restart.</small></div>
    <p style="color:var(--mut)">After restarting, Evo Setup continues with your network, date &amp; time and account.</p>
    <div class="foot"><div class="msg"></div><button class="b p" id="rb">Restart now</button></div>`;
