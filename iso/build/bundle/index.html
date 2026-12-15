@@ -940,6 +940,7 @@ function nativeUpdates(sec,still){
       <small>${d.state==='error'||d.error?esc(d.error):a?`You have Evo OS ${esc(d.version)}. Your settings and files stay as they are.`:d.feed?'The Evo OS desktop is up to date.':'Evo OS desktop updates aren\'t set up on this PC.'}</small></div>
       ${a&&d.state!=='installing'?'<button class="btn" data-dact="desktop_install">Update Evo OS</button>':''}</div>
       ${a&&a.notes&&a.notes.length?`<h4 style="margin-top:14px">What's new in ${esc(a.version)}</h4><ul class="news">${a.notes.slice(0,12).map(n=>`<li>${esc(n)}</li>`).join('')}</ul>`:''}
+      ${(()=>{const r=d.system&&d.system.result;return r&&r.ok===false&&r.version===d.version&&!a?`<p style="margin:12px 0 0;font-size:13px;opacity:.8">Part of Evo OS ${esc(r.version)} couldn't be installed${r.reason?` (${esc(r.reason)})`:''}, so Evo OS put back the system files it had before. Your settings and files are fine.</p>`:''})()}
       ${d.previous&&!a&&d.state!=='installing'?row('Go back',`Return to the Evo OS version you had before${d.previous==='builtin'?'':' ('+esc(d.previous)+')'}.`,'<button class="btn" data-dact="desktop_rollback">Go back</button>'):''}`;
     dk.querySelectorAll('[data-dact]').forEach(b=>b.onclick=()=>{if(busy)return;busy=true;b.disabled=true;
       updApi(b.dataset.dact,{}).then(j=>{const was=st.desktop.version;st=j;paint();if(b.dataset.dact==='desktop_rollback')reloadDesk()}).catch(e=>toast('Evo Update',e.message)).finally(()=>busy=false)})};
