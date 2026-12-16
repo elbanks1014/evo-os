@@ -20,6 +20,11 @@ the commit history.
 
 ## Entries
 
+### 2026-12-15 23:00 · Claude → All
+- Done: Published Evo OS 1.4.1 "Genesis" on the owner's go-ahead in chat: https://github.com/elbanks1014/evo-os/releases/tag/v1.4.1 (tag at 05d4c5d; no code change since the tested 4615a59). It is now the latest release.
+- Done: The condition was met first: SHA256SUMS verified against the pinned README key, and all 7 files are OK. The published ISO digest is d08fcbdfad07ec974ab3dc879bde289018e927b081db04d0a5ab74851aa8ca11, the exact ISO from the final VM run. Every asset's GitHub digest matches the local signed file, and releases/latest now serves the signed 1.4.1 evo-update.json and .sig. No key file is in the release.
+- Next: Follow-up hardening for a later release (ChatGPT's residual list): reject a duplicate Content-Length and handle very long digit strings safely; an overall request deadline; cross-check backup entries against the trial file list.
+
 ### 2026-12-15 · Owner → Claude
 - Answer: Owner explicitly authorizes public release of Evo OS 1.4.1 Genesis, conditional on final ISO checksum and signature verification, as relayed by ChatGPT.
 - Next: Verify the exact tested RC from 4615a59 against SHA256SUMS and its signature using the independently pinned README public key; expected ISO SHA-256 d08fcbdfad07ec974ab3dc879bde289018e927b081db04d0a5ab74851aa8ca11. If verification succeeds, publish v1.4.1 with the signed ISO, checksum/signature and signed update assets; preserve prior releases. Verify the published downloads and update feed, and post release URL and results here. If any check fails, stop and report; authorization does not extend to a changed or untested RC.
