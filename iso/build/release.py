@@ -15,10 +15,9 @@ SYS_ALLOW in evo-setupd) into evo-os-system-VERSION.tar.gz, listed with their sh
 signed manifest (--no-system leaves them out).
 
 --iso PATH copies the ISO in as evo-os-VERSION.iso and writes SHA256SUMS (every release
-file) with its signature SHA256SUMS.sig. Check a download with:
-    sha256sum -c --ignore-missing SHA256SUMS
-    base64 -d SHA256SUMS.sig > SHA256SUMS.sig.bin
-    openssl pkeyutl -verify -pubin -inkey release-key.pub.pem -rawin -in SHA256SUMS -sigfile SHA256SUMS.sig.bin
+file) with its signature SHA256SUMS.sig. The public key is not shipped with the release:
+people check a download against the key printed in README.md ("Check a downloaded ISO"),
+which comes from this repository, not from the download.
 Needs python3-cryptography (WSL: apt install python3-cryptography).
 """
 import argparse
@@ -167,9 +166,9 @@ def main():
         import shutil
         iso = os.path.join(out, "evo-os-%s.iso" % a.version)
         shutil.copyfile(a.iso, iso)
-        pub = key.public_key().public_bytes(serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo)
-        with open(os.path.join(out, "release-key.pub.pem"), "wb") as f:
-            f.write(pub)
+        stale = os.path.join(out, "release-key.pub.pem")   # older runs shipped the key; it's no longer a release file
+        if os.path.exists(stale):
+            os.remove(stale)
         names = sorted(n for n in os.listdir(out) if not n.startswith("SHA256SUMS"))
         sums = "".join("%s  %s\n" % (sha_file(os.path.join(out, n)), n) for n in names).encode()
         with open(os.path.join(out, "SHA256SUMS"), "wb") as f:

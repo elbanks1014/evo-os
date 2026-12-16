@@ -32,3 +32,24 @@ gh release create v1.4.0 iso/build/dist/1.4.0/* --title "Evo OS 1.4.0"
 ```
 
 `release.py` needs `python3-cryptography`. Keep `release-key.pem` private and backed up: it is not in this repository.
+
+## Check a downloaded ISO
+
+Each release has `SHA256SUMS` and its signature `SHA256SUMS.sig`. Check them against the Evo OS
+release key below, which is kept in this repository's history. Don't use a key that came with
+the download: whoever could change the download could change that key too.
+
+```sh
+cat > evo-release-key.pem <<'KEY'
+-----BEGIN PUBLIC KEY-----
+MCowBQYDK2VwAyEA1zGi7KYNJbamPFS2bQcUtCWFz5A0BQTy6idaWLC2vyc=
+-----END PUBLIC KEY-----
+KEY
+base64 -d SHA256SUMS.sig > SHA256SUMS.sig.bin
+openssl pkeyutl -verify -pubin -inkey evo-release-key.pem -rawin -in SHA256SUMS -sigfile SHA256SUMS.sig.bin
+sha256sum -c --ignore-missing SHA256SUMS
+```
+
+The first command must print `Signature Verified Successfully` and the last `evo-os-VERSION.iso: OK`.
+The same key, in raw form, is `iso/build/overlay/usr/local/lib/evo/release-key.pub`, which the ISO
+uses for updates.
