@@ -30,6 +30,7 @@ PEND = SYS + "/pending"
 BACK = SYS + "/backup"
 TRIAL = SYS + "/trial.json"
 RESULT = SYS + "/result.json"
+INSTALLED = SYS + "/installed.json"
 # the only files a system update may change, with the modes they must have
 ALLOW = {
     "usr/local/lib/evo/evo-setupd": 0o755,
@@ -157,6 +158,12 @@ def rollback(reason):
                 log("the backup of %s is damaged, kept the current file" % p)
         elif os.path.exists(ROOT + p):
             os.remove(ROOT + p)
+    # the record of what is installed goes back too (it may already name the new version if the
+    # PC went off while evo-setupd was confirming)
+    if meta.get("version"):
+        write_json(INSTALLED, {"version": meta["version"], "time": int(time.time())})
+    elif os.path.exists(INSTALLED):
+        os.remove(INSTALLED)
     write_json(RESULT, {"version": t.get("version"), "ok": False, "reason": reason,
                         "time": int(time.time()), "restored": meta.get("version")})
     os.remove(TRIAL)
@@ -175,10 +182,36 @@ def apply():
         log("ignored a staged update: %s" % e)
         return
     ver = st["version"]
-    # back up exactly what is there now
+    try:
+        backup(files)
+    except Exception as e:
+        # nothing was changed yet: drop the update instead of trying again at every start
+        shutil.rmtree(PEND, ignore_errors=True)
+        write_json(RESULT, {"version": ver, "ok": False, "reason": "couldn't save the current files: %s" % e,
+                            "time": int(time.time())})
+        log("didn't install Evo OS %s system files: couldn't save the current ones (%s)" % (ver, e))
+        return
+    # from here until trial.json says "trial", a power cut means: put the backup back
+    write_json(TRIAL, {"version": ver, "state": "installing", "time": int(time.time())})
+    try:
+        for e in files:
+            put(os.path.join(PEND, "files", e["path"]), e["path"], e["mode"], e["sha256"])
+    except Exception as e:
+        # don't leave a half-installed update running: put the old files back now
+        log("installing Evo OS %s system files failed: %s" % (ver, e))
+        shutil.rmtree(PEND, ignore_errors=True)
+        rollback("the update couldn't be installed")
+        return
+    write_json(TRIAL, {"version": ver, "state": "trial", "time": int(time.time())})
+    shutil.rmtree(PEND, ignore_errors=True)
+    sync_dir(SYS)
+    log("installed Evo OS %s system files; waiting for evo-setupd to start" % ver)
+
+
+def backup(files):
+    """Copy the files an update replaces to BACK, flushed to disk, with their hashes."""
     shutil.rmtree(BACK, ignore_errors=True)
-    meta = {"version": read_json(SYS + "/installed.json") and read_json(SYS + "/installed.json").get("version"),
-            "files": {}}
+    meta = {"version": (read_json(INSTALLED) or {}).get("version"), "files": {}}
     for e in files:
         p = e["path"]
         meta["files"][p] = False   # False: there was no file, so a rollback removes it
@@ -190,14 +223,6 @@ def apply():
             sync_dir(os.path.dirname(b))
     os.makedirs(BACK, exist_ok=True)
     write_json(BACK + "/backup.json", meta)
-    # from here until trial.json says "trial", a power cut means: put the backup back
-    write_json(TRIAL, {"version": ver, "state": "installing", "time": int(time.time())})
-    for e in files:
-        put(os.path.join(PEND, "files", e["path"]), e["path"], e["mode"], e["sha256"])
-    write_json(TRIAL, {"version": ver, "state": "trial", "time": int(time.time())})
-    shutil.rmtree(PEND, ignore_errors=True)
-    sync_dir(SYS)
-    log("installed Evo OS %s system files; waiting for evo-setupd to start" % ver)
 
 
 def main():
@@ -217,6 +242,9 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except Exception as e:   # never keep evo-setupd from starting
+    except Exception as e:
+        # evo-setupd still starts (it serves the desktop), but an unfinished update is never
+        # confirmed: trial.json stays "installing" or "rollback", and the next start puts the
+        # old files back
         log("error: %s" % e)
         sys.exit(0)
