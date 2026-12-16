@@ -552,13 +552,25 @@ def _upgrade(dev):
             pass
         cur = str(info.get("current", "builtin"))
         running = _ver_of(dd + "/" + cur + "/version.json") if re.fullmatch(r"\d+(\.\d+){1,3}", cur) else ""
+        journal = sysd + "/upgrade.json"
+        resumed = os.path.isfile(journal)
+
+        def rd(p):
+            try:
+                with open(p) as f:
+                    d = json.load(f)
+                return d if isinstance(d, dict) else {}
+            except Exception:
+                return {}
+        # a system update that couldn't be finished or undone (or a repair that was cut short):
+        # this ISO repairs it by putting back its own matching set, even over a newer version
+        repair = (rd(sysd + "/trial.json").get("state") in ("installing", "rollback", "incomplete")
+                  or bool(rd(journal).get("repair")))
         newest = max((theirs, running, _ver_of(sysd + "/installed.json")), key=_vtuple)
-        if _vtuple(newest) > _vtuple(ours):
+        if _vtuple(newest) > _vtuple(ours) and not repair:
             raise Fail("Evo OS on this disk (%s) is newer than this ISO (%s)." % (newest, ours))
         stamp = time.strftime("%Y%m%d-%H%M%S")
         back = sysd + "/iso-backup-" + stamp
-        journal = sysd + "/upgrade.json"
-        resumed = os.path.isfile(journal)
         files = list(upgrade_files().items())   # the service unit last: any earlier stop still starts
         # 1. check everything this ISO brings before anything on the disk changes
         _step("Checking this ISO", 8)
@@ -597,7 +609,7 @@ def _upgrade(dev):
         # 4. journal: from here on, a stopped upgrade is finished by running it again from the ISO
         os.makedirs(sysd, exist_ok=True)
         _json_synced(journal, {"state": "switching", "from": theirs, "to": ours, "backup": os.path.basename(back),
-                               "time": int(time.time())})
+                               "repair": repair, "time": int(time.time())})
         # an online update that was staged or on trial must not undo these files later
         for leftover in ("pending", "trial.json", "backup"):
             p = sysd + "/" + leftover
@@ -622,8 +634,9 @@ def _upgrade(dev):
             shutil.rmtree(new, ignore_errors=True)
         else:
             os.rename(new, t + "/opt/evo-os")
-        # use this ISO's desktop if the one the disk runs is older
-        if cur != "builtin" and _vtuple(running) < _vtuple(ours):
+        # use this ISO's desktop if the one the disk runs is older, or always in a repair, so the
+        # desktop matches the system files (a newer desktop stays on disk for later updates)
+        if cur != "builtin" and (repair or _vtuple(running) < _vtuple(ours)):
             if os.path.lexists(dd + "/current"):
                 os.remove(dd + "/current")
             info.update(current="builtin", previous=cur)
@@ -632,7 +645,8 @@ def _upgrade(dev):
         _step("Finishing", 90)
         _json_synced(sysd + "/installed.json", {"version": ours, "time": int(time.time()), "via": "iso"})
         _json_synced(sysd + "/result.json", {"version": ours, "ok": True, "time": int(time.time()), "via": "iso",
-                                             "from": theirs, "backup": os.path.basename(back), "resumed": resumed})
+                                             "from": theirs, "backup": os.path.basename(back), "resumed": resumed,
+                                             "repaired": repair})
         os.remove(journal)
         os.sync()
         INSTALL.update(state="done", step="Done", pct=100, kind="upgrade", version=ours, previous=theirs)

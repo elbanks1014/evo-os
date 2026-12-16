@@ -398,6 +398,31 @@ st, err = upgrade()
 check("ISO upgrade refuses a disk running a newer desktop", st == "error" and "newer" in err
       and open(DISK + "/opt/evo-os/index.html").read() == "1.3 desktop", err)
 
+# --- an incomplete recovery is repaired by the ISO, even over a newer version ---
+make_disk(installed="9.0.0", current="9.1.0")
+json.dump({"version": "9.1.0", "state": "incomplete", "failed": ["usr/local/bin/evo-manager"]},
+          open(DISK + "/var/lib/evo/system/trial.json", "w"))
+st, err = upgrade()
+info = json.load(open(DISK + "/var/lib/evo/desktop/desktop.json"))
+r = json.load(open(sysd + "/result.json"))
+check("the ISO repairs an incomplete recovery over a newer version, with a matching desktop",
+      st == "done" and r.get("repaired") is True and info["current"] == "builtin" and info["previous"] == "9.1.0"
+      and json.load(open(sysd + "/installed.json"))["version"] == ours and not os.path.exists(sysd + "/trial.json")
+      and all(open(DISK + "/" + p).read() == "iso " + p for p in svc["upgrade_files"]())
+      and os.path.isdir(DISK + "/var/lib/evo/desktop/9.1.0"), (err, info, r))
+# a repair cut short while switching is still a repair when it is run again
+make_disk(installed="9.0.0", current="9.1.0")
+json.dump({"version": "9.1.0", "state": "incomplete"}, open(DISK + "/var/lib/evo/system/trial.json", "w"))
+svc["_swap"], real_swap = (lambda a, b: (_ for _ in ()).throw(SystemExit("cut"))), svc["_swap"]
+try:
+    upgrade()
+except SystemExit:
+    pass
+svc["_swap"] = real_swap
+st, err = upgrade()
+check("a repair cut short is finished when run again", st == "done"
+      and json.load(open(sysd + "/result.json")).get("repaired") is True, err)
+
 # --- ISO upgrade stopped before it switches anything: the disk is unchanged and tidy ---
 make_disk(current="1.3.5")
 real_sync = svc["_sync_tree"]
