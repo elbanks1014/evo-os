@@ -345,9 +345,98 @@ st, err = upgrade()
 check("ISO upgrade refuses a disk running a newer desktop", st == "error" and "newer" in err
       and open(DISK + "/opt/evo-os/index.html").read() == "1.3 desktop", err)
 
+# --- ISO upgrade stopped before it switches anything: the disk is unchanged and tidy ---
+make_disk(current="1.3.5")
+real_sync = svc["_sync_tree"]
+def fail_sync(top):
+    raise OSError(28, "No space left on device")
+svc["_sync_tree"] = fail_sync
+st, err = upgrade()
+svc["_sync_tree"] = real_sync
+leftovers = [r for r, _, fs in os.walk(DISK) for f in fs if f.endswith(".evo-new")] + \
+            [n for n in os.listdir(DISK + "/opt") if n.startswith("evo-os.evo-")]
+check("ISO upgrade stopped before switching changes nothing and leaves no copies", st == "error"
+      and all(open(DISK + "/" + p).read() == "disk " + p for p in svc["upgrade_files"]())
+      and open(DISK + "/opt/evo-os/index.html").read() == "1.3 desktop" and not leftovers
+      and not os.path.exists(DISK + "/var/lib/evo/system/upgrade.json"), (err, leftovers))
+
+# --- ISO upgrade stopped while switching: journal kept, running it again finishes it ---
+make_disk(current="1.3.5")
+real_swap = svc["_swap"]
+def cut_swap(a, b):
+    raise SystemExit("power cut")
+svc["_swap"] = cut_swap
+try:
+    upgrade()
+except SystemExit:
+    pass
+svc["_swap"] = real_swap
+sysd = DISK + "/var/lib/evo/system"
+svc_sysdir = svc["SYS_DIR"]; svc["SYS_DIR"] = sysd
+unfinished = svc["sys_state"]()["upgrade_unfinished"]
+svc["SYS_DIR"] = svc_sysdir
+check("ISO upgrade stopped while switching keeps its journal and drops old trials", os.path.isfile(sysd + "/upgrade.json")
+      and unfinished and not os.path.exists(sysd + "/trial.json") and not os.path.exists(sysd + "/pending"))
+check("the disk still has a complete set of files after the stop (old or new, never partial)",
+      all(open(DISK + "/" + p).read() in ("disk " + p, "iso " + p) for p in svc["upgrade_files"]())
+      and os.path.isfile(DISK + "/opt/evo-os/index.html"))
+st, err = upgrade()
+leftovers = [r for r, _, fs in os.walk(DISK) for f in fs if f.endswith(".evo-new")] + \
+            [n for n in os.listdir(DISK + "/opt") if n.startswith("evo-os.evo-")]
+check("running the ISO upgrade again finishes it", st == "done" and not os.path.exists(sysd + "/upgrade.json")
+      and json.load(open(sysd + "/result.json")).get("resumed") is True and not leftovers
+      and all(open(DISK + "/" + p).read() == "iso " + p for p in svc["upgrade_files"]())
+      and open(DISK + "/opt/evo-os/index.html").read() == "old desktop", (err, leftovers))
+
+# --- guard: an install that fails halfway is undone in the same start ---
+def guard_with_put(fail_at, exc):
+    g = load(os.path.join(OV, "usr/local/lib/evo/evo-sysguard"), guard_reps)
+    real, n = g["put"], {"i": 0}
+    def put(*a):
+        n["i"] += 1
+        if n["i"] == fail_at:
+            raise exc
+        return real(*a)
+    g["put"] = put
+    g["main"]()
+restore_old(); reset_desk(); publish(version="1.7.0")
+do_check(); do_install()
+guard_with_put(2, OSError(28, "No space left on device"))
+r = json.load(open(STATE + "/system/result.json"))
+check("a failed install is undone in the same start", files_now() == OLD and not r["ok"]
+      and "couldn't be installed" in r["reason"] and not os.path.exists(STATE + "/system/trial.json")
+      and not os.path.exists(STATE + "/system/pending"), r)
+
+# --- guard: if the current files can't be saved, the update is dropped, nothing changes ---
+restore_old(); reset_desk(); publish(version="1.7.1")
+do_check(); do_install()
+g = load(os.path.join(OV, "usr/local/lib/evo/evo-sysguard"), guard_reps)
+def no_copy(*a, **k):
+    raise OSError(28, "No space left on device")
+g["copy_synced"] = no_copy
+g["main"]()
+r = json.load(open(STATE + "/system/result.json"))
+check("an update whose backup fails is dropped without changes", files_now() == OLD and not r["ok"]
+      and "couldn't save" in r["reason"] and not os.path.exists(STATE + "/system/pending")
+      and not os.path.exists(STATE + "/system/trial.json"), r)
+
+# --- power cut while evo-setupd confirms (installed.json written, trial.json not yet removed) ---
+restore_old(); reset_desk()
+os.makedirs(STATE + "/system", exist_ok=True)
+json.dump({"version": "1.4.0"}, open(STATE + "/system/installed.json", "w"))
+publish(version="1.7.2")
+do_check(); do_install(); guard()
+json.dump({"version": "1.7.2", "time": 1}, open(STATE + "/system/installed.json", "w"))
+json.dump({"version": "1.7.2", "ok": True, "time": 1}, open(STATE + "/system/result.json", "w"))
+guard()
+r = json.load(open(STATE + "/system/result.json"))
+check("a confirm cut short is rolled back with consistent records", files_now() == OLD and not r["ok"]
+      and json.load(open(STATE + "/system/installed.json"))["version"] == "1.4.0"
+      and r.get("restored") == "1.4.0", r)
+
 # --- release without system files (like 1.4.0) still works ---
 reset_desk()
-publish(version="1.6.0", extra=lambda m: m.pop("system"))
+publish(version="1.8.0", extra=lambda m: m.pop("system"))
 err = do_check(); st, e2 = do_install()
 check("release without system files installs the desktop only", err is None and st == "idle"
       and not os.path.exists(STATE + "/system/pending"), err or e2)
