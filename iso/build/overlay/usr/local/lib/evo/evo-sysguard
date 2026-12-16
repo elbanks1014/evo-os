@@ -124,6 +124,15 @@ def check_stage(st):
         f = os.path.join(PEND, "files", p)
         if os.path.islink(f) or not os.path.isfile(f) or sha(inside(PEND, f)) != h:
             raise ValueError("a staged file doesn't match the signed update: " + p)
+    # A reboot during the desktop download must not activate its system payload.
+    # Use the actual active desktop, not desktop.json (which can lag the symlink).
+    desktop = ROOT + "var/lib/evo/desktop"
+    active = os.path.realpath(desktop + "/current")
+    if not active.startswith(desktop + "/") or not os.path.isfile(active + "/index.html"):
+        active = ROOT + "opt/evo-os"
+    version = read_json(active + "/version.json") or {}
+    if version.get("version") != st["version"]:
+        raise ValueError("the staged system update does not match the active desktop")
     return files
 
 
