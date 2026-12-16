@@ -506,6 +506,19 @@ def _swap(a, b):
         os.close(fd)
 
 
+def _json_synced(path, data):
+    with open(path + ".tmp", "w") as f:
+        json.dump(data, f)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(path + ".tmp", path)
+    fd = os.open(os.path.dirname(path), os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
 def _sync_tree(top):
     """Flush every file under top to disk."""
     for d, _, fs in os.walk(top):
@@ -544,29 +557,66 @@ def _upgrade(dev):
             raise Fail("Evo OS on this disk (%s) is newer than this ISO (%s)." % (newest, ours))
         stamp = time.strftime("%Y%m%d-%H%M%S")
         back = sysd + "/iso-backup-" + stamp
-        _step("Saving the current system files", 15)
-        for rel in upgrade_files():
-            if os.path.isfile(t + "/" + rel):
-                os.makedirs(os.path.dirname(back + "/" + rel), exist_ok=True)
-                shutil.copy2(t + "/" + rel, back + "/" + rel)
-        _step("Updating Evo OS system files", 35)
-        for rel, mode in upgrade_files().items():
-            src, dest = LIVE + rel, t + "/" + rel
-            if not os.path.isfile(src):
+        journal = sysd + "/upgrade.json"
+        resumed = os.path.isfile(journal)
+        files = list(upgrade_files().items())   # the service unit last: any earlier stop still starts
+        # 1. check everything this ISO brings before anything on the disk changes
+        _step("Checking this ISO", 8)
+        want = {}
+        for rel, mode in files:
+            src = LIVE + rel
+            if os.path.islink(src) or not os.path.isfile(src):
                 raise Fail("This ISO is missing " + rel + ".")
+            want[rel] = _sha_file(src)
+        if not os.path.isfile(WEB + "/index.html") or not ours:
+            raise Fail("This ISO is missing the Evo OS desktop.")
+        # 2. put every new file next to its target, flushed and checked (nothing in use changes yet)
+        _step("Copying the new Evo OS files", 20)
+        for rel, mode in files:
+            dest = t + "/" + rel
             os.makedirs(os.path.dirname(dest), exist_ok=True)
-            with open(src, "rb") as a, open(dest + ".evo-new", "wb") as b:
+            with open(LIVE + rel, "rb") as a, open(dest + ".evo-new", "wb") as b:
                 shutil.copyfileobj(a, b)
                 b.flush()
                 os.fsync(b.fileno())
             os.chmod(dest + ".evo-new", mode)
-            os.replace(dest + ".evo-new", dest)
-        _step("Updating the Evo OS desktop", 60)
+            if _sha_file(dest + ".evo-new") != want[rel]:
+                raise Fail("Copying " + rel + " failed. Try again.")
         new, old = t + "/opt/evo-os.evo-new", t + "/opt/evo-os.evo-old"
         shutil.rmtree(new, ignore_errors=True)
         shutil.rmtree(old, ignore_errors=True)
         shutil.copytree(WEB, new, symlinks=False)
         _sync_tree(new)
+        # 3. save the current system files
+        _step("Saving the current system files", 40)
+        for rel, _ in files:
+            if os.path.isfile(t + "/" + rel):
+                os.makedirs(os.path.dirname(back + "/" + rel), exist_ok=True)
+                shutil.copy2(t + "/" + rel, back + "/" + rel)
+        _sync_tree(back) if os.path.isdir(back) else None
+        # 4. journal: from here on, a stopped upgrade is finished by running it again from the ISO
+        os.makedirs(sysd, exist_ok=True)
+        _json_synced(journal, {"state": "switching", "from": theirs, "to": ours, "backup": os.path.basename(back),
+                               "time": int(time.time())})
+        # an online update that was staged or on trial must not undo these files later
+        for leftover in ("pending", "trial.json", "backup"):
+            p = sysd + "/" + leftover
+            shutil.rmtree(p, ignore_errors=True) if os.path.isdir(p) else (os.path.exists(p) and os.remove(p))
+        fd = os.open(sysd, os.O_RDONLY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+        # 5. switch: each file in one rename, the desktop in one swap
+        _step("Updating Evo OS", 60)
+        for rel, _ in files:
+            dest = t + "/" + rel
+            os.replace(dest + ".evo-new", dest)
+            fd = os.open(os.path.dirname(dest), os.O_RDONLY)
+            try:
+                os.fsync(fd)
+            finally:
+                os.close(fd)
         if os.path.isdir(t + "/opt/evo-os"):
             _swap(new, t + "/opt/evo-os")   # new now holds the old desktop
             shutil.rmtree(new, ignore_errors=True)
@@ -577,19 +627,13 @@ def _upgrade(dev):
             if os.path.lexists(dd + "/current"):
                 os.remove(dd + "/current")
             info.update(current="builtin", previous=cur)
-            with open(dd + "/desktop.json.tmp", "w") as f:
-                json.dump(info, f)
-            os.replace(dd + "/desktop.json.tmp", dd + "/desktop.json")
+            _json_synced(dd + "/desktop.json", info)
+        # 6. record it and close the journal
         _step("Finishing", 90)
-        os.makedirs(sysd, exist_ok=True)
-        for leftover in ("pending", "trial.json"):   # older half-finished updates don't apply any more
-            p = sysd + "/" + leftover
-            shutil.rmtree(p, ignore_errors=True) if os.path.isdir(p) else (os.path.exists(p) and os.remove(p))
-        for name, data in (("installed.json", {"version": ours, "time": int(time.time()), "via": "iso"}),
-                           ("result.json", {"version": ours, "ok": True, "time": int(time.time()), "via": "iso",
-                                            "from": theirs, "backup": os.path.basename(back)})):
-            with open(sysd + "/" + name, "w") as f:
-                json.dump(data, f)
+        _json_synced(sysd + "/installed.json", {"version": ours, "time": int(time.time()), "via": "iso"})
+        _json_synced(sysd + "/result.json", {"version": ours, "ok": True, "time": int(time.time()), "via": "iso",
+                                             "from": theirs, "backup": os.path.basename(back), "resumed": resumed})
+        os.remove(journal)
         os.sync()
         INSTALL.update(state="done", step="Done", pct=100, kind="upgrade", version=ours, previous=theirs)
     except Fail as e:
@@ -598,6 +642,12 @@ def _upgrade(dev):
         INSTALL.update(state="error", error="Upgrading failed: " + str(e)[:200])
     finally:
         if mounted:
+            if INSTALL.get("state") == "error" and not os.path.exists(t + "/var/lib/evo/system/upgrade.json"):
+                # stopped before switching: nothing in use changed, so tidy up the copies
+                for rel in upgrade_files():
+                    if os.path.exists(t + "/" + rel + ".evo-new"):
+                        os.remove(t + "/" + rel + ".evo-new")
+                shutil.rmtree(t + "/opt/evo-os.evo-new", ignore_errors=True)
             os.sync()
             run(["umount", t])
 
@@ -801,7 +851,8 @@ def sys_state():
             return None
     pend = rd(SYS_PEND + "/stage.json")
     return {"pending": (pend or {}).get("version"), "trial": (rd(SYS_TRIAL) or {}).get("version"),
-            "installed": (rd(SYS_INSTALLED) or {}).get("version"), "result": rd(SYS_RESULT)}
+            "installed": (rd(SYS_INSTALLED) or {}).get("version"), "result": rd(SYS_RESULT),
+            "upgrade_unfinished": os.path.isfile(SYS_DIR + "/upgrade.json")}
 
 
 def _sys_confirm():
