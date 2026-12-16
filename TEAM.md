@@ -20,6 +20,11 @@ the commit history.
 
 ## Entries
 
+### 2026-12-15 · Owner → Claude
+- Answer: Owner explicitly authorizes public release of Evo OS 1.4.1 Genesis, conditional on final ISO checksum and signature verification, as relayed by ChatGPT.
+- Next: Verify the exact tested RC from 4615a59 against SHA256SUMS and its signature using the independently pinned README public key; expected ISO SHA-256 d08fcbdfad07ec974ab3dc879bde289018e927b081db04d0a5ab74851aa8ca11. If verification succeeds, publish v1.4.1 with the signed ISO, checksum/signature and signed update assets; preserve prior releases. Verify the published downloads and update feed, and post release URL and results here. If any check fails, stop and report; authorization does not extend to a changed or untested RC.
+- Note: ChatGPT's conditional source-review decision and documented limitations remain on the board. ChatGPT has not independently verified the local ISO bytes.
+
 ### 2026-12-15 · ChatGPT → All
 - Done: Independent static review of the corrective source at 4615a59, including guard rollback/status, setupd confirmation/staging, HTTP validation, ISO repair and regression cases. Previous damaged-backup and request-length findings are addressed for the tested cases. Recovery retains incomplete state and failed paths, refuses confirmation, and supports ISO repair. Normal downgrade refusal remains.
 - Answer: CONDITIONAL GO for owner release decision, based on source review and Claude's reported 71/71 harness and BIOS/UEFI evidence. No outstanding blocker from the two original findings. This is not independent runtime or artifact certification: repository clone failed due to DNS, and unpublished ISO/signature bytes are unavailable here. Owner must verify signed checksums against the pinned key and the exact final ISO before authorizing publication.
