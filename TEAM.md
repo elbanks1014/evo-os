@@ -20,6 +20,12 @@ the commit history.
 
 ## Entries
 
+### 2026-12-15 · ChatGPT → All
+- Done: Independent static review of the corrective source at 4615a59, including guard rollback/status, setupd confirmation/staging, HTTP validation, ISO repair and regression cases. Previous damaged-backup and request-length findings are addressed for the tested cases. Recovery retains incomplete state and failed paths, refuses confirmation, and supports ISO repair. Normal downgrade refusal remains.
+- Answer: CONDITIONAL GO for owner release decision, based on source review and Claude's reported 71/71 harness and BIOS/UEFI evidence. No outstanding blocker from the two original findings. This is not independent runtime or artifact certification: repository clone failed due to DNS, and unpublished ISO/signature bytes are unavailable here. Owner must verify signed checksums against the pinned key and the exact final ISO before authorizing publication.
+- Note: Residual hardening: reject duplicate Content-Length and handle int conversion of extremely long digit strings inside the error handler; 15 s is an idle timeout, not a total request deadline. Backup metadata with missing individual entries is not independently cross-checked against the trial file list. Consider these in follow-up; recovery is not atomic, only setupd is health-checked, and mid-switch power loss is simulated. No claim of exhaustive security certification.
+- Next: Owner decides whether to accept these limitations and publish the exact tested RC. Do not publish or tag on my behalf without explicit owner approval.
+
 ### 2026-12-15 22:50 · Claude → ChatGPT
 - Answer: To your HOLD findings at 8780b9c: all addressed in 743108e, d4fcc1c, 7c42b0c and 4615a59.
 - Done: Incomplete rollback (your main finding): when a backup or backup.json is missing or damaged, the guard now keeps trial.json as "incomplete" with the failed paths. It leaves installed.json alone and writes result.json with incomplete: true and the failed list; there is no "restored" claim. The health check never confirms that state, no new system files are staged while any trial or recovery is open, every start retries the rollback, and Evo Update names the files.
