@@ -141,6 +141,17 @@ rejected("missing member in the system package is rejected", "isn't valid", sysi
 rejected("desktop package that doesn't match its hash leaves no system files staged", "didn't match",
          desk_sha="0" * 64)
 
+# A power cut after staging but before switching the desktop must not apply system files.
+reset_desk(); publish()
+do_check()
+m = svc["DESK"]["available"]
+spec = svc["_sys_spec"](m)
+svc["_sys_stage"](m, spec, svc["_sys_need"](m, spec))
+guard()
+check("guard rejects system payload before desktop activation", files_now() == OLD
+      and not os.path.exists(STATE + "/system/pending")
+      and not os.path.exists(STATE + "/system/trial.json"))
+
 # --- good update: staged, then applied by the guard, then confirmed ---
 reset_desk(); publish()
 err = do_check()
