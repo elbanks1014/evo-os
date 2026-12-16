@@ -10,9 +10,20 @@ so nothing else is using the files it changes.
 - Only the files in ALLOW can change. Each is written next to its target and renamed over it
   (atomic), after the files it replaces are copied to /var/lib/evo/system/backup.
 - trial.json marks an update that isn't confirmed yet. evo-setupd removes it once it answers
-  on 127.0.0.1:8088. If this guard runs again and finds trial.json (evo-setupd crashed, or the
-  PC went off before it was confirmed), it puts the backup back. The same happens if the PC
-  goes off halfway through replacing files.
+  on 127.0.0.1:8088, and only when its state is "trial". If this guard runs again and finds
+  trial.json (evo-setupd crashed, or the PC went off before it was confirmed), it puts the
+  backup back. The same happens if the PC goes off halfway through replacing files, and right
+  away if replacing a file fails.
+- What this guard does when it can't finish: it never stops evo-setupd from starting (that
+  service serves the desktop), so it exits 0. It writes "ok" or "failed: ..." to
+  /run/evo-sysguard for this boot, and evo-setupd confirms an update only after "ok". This is
+  recovery, not all-or-nothing: the state in trial.json says what is unfinished, and nothing
+  in that state is ever confirmed:
+    installing  files were being replaced (the next start puts the backup back)
+    rollback    putting the backup back was cut short (the next start finishes it)
+    incomplete  some backups were missing or damaged, so those files are still the new ones;
+                result.json lists them. Every start tries again; starting from the ISO and
+                choosing Upgrade repairs it. Evo Update shows this to the user.
 
 This file is not part of system updates: it only changes with a new ISO.
 """
@@ -29,6 +40,7 @@ SYS = ROOT + "var/lib/evo/system"
 PEND = SYS + "/pending"
 BACK = SYS + "/backup"
 TRIAL = SYS + "/trial.json"
+STATUS = ROOT + "run/evo-sysguard"   # this boot only (/run is in memory, so it is always writable)
 RESULT = SYS + "/result.json"
 INSTALLED = SYS + "/installed.json"
 # the only files a system update may change, with the modes they must have
@@ -142,22 +154,35 @@ def rollback(reason):
     # evo-setupd only confirms state "trial": if this rollback stops halfway, the next start finishes it
     reason = t.get("reason") or reason   # a rollback that was cut short keeps its first reason
     write_json(TRIAL, dict(t, state="rollback", reason=reason))
-    meta = read_json(BACK + "/backup.json") or {}
-    for p, had in meta.get("files", {}).items():
+    meta = read_json(BACK + "/backup.json")
+    failed = []
+    if not isinstance(meta, dict) or not isinstance(meta.get("files"), dict):
+        failed.append("backup.json")
+        meta = {"files": {}}
+    for p, had in meta["files"].items():
         if p not in ALLOW:
             continue
-        if had:
-            b = os.path.join(BACK, "files", p)
-            # a backup that isn't exactly what was saved is never put back
-            if not isinstance(had, str) or os.path.islink(b) or not os.path.isfile(b):
-                log("no usable backup of %s, kept the current file" % p)
-                continue
-            try:
+        try:
+            if had:
+                b = os.path.join(BACK, "files", p)
+                # a backup that isn't exactly what was saved is never put back
+                if not isinstance(had, str) or os.path.islink(b) or not os.path.isfile(b):
+                    raise ValueError("no usable backup")
                 put(inside(BACK, b), p, ALLOW[p], had)
-            except ValueError:
-                log("the backup of %s is damaged, kept the current file" % p)
-        elif os.path.exists(ROOT + p):
-            os.remove(ROOT + p)
+            elif os.path.exists(ROOT + p):
+                os.remove(ROOT + p)
+        except (ValueError, OSError) as e:
+            log("couldn't put back %s: %s" % (p, e))
+            failed.append(p)
+    if failed:
+        # some files are still the new ones: say so, never claim the old version is back, and keep
+        # the marker so evo-setupd doesn't confirm the mix. Starting from the ISO and choosing
+        # Upgrade repairs it; every start tries the rollback again meanwhile.
+        write_json(TRIAL, dict(t, state="incomplete", reason=reason, failed=failed))
+        write_json(RESULT, {"version": t.get("version"), "ok": False, "incomplete": True, "reason": reason,
+                            "failed": failed, "time": int(time.time())})
+        log("couldn't put back every file from before Evo OS %s: %s" % (t.get("version"), ", ".join(failed)))
+        return
     # the record of what is installed goes back too (it may already name the new version if the
     # PC went off while evo-setupd was confirming)
     if meta.get("version"):
@@ -239,12 +264,34 @@ def main():
         apply()
 
 
-if __name__ == "__main__":
+def status(text):
+    try:
+        os.makedirs(os.path.dirname(STATUS), exist_ok=True)
+        with open(STATUS + ".tmp", "w") as f:
+            f.write(text)
+        os.replace(STATUS + ".tmp", STATUS)
+    except OSError as e:
+        log("couldn't record the result: %s" % e)
+
+
+def run():
+    # evo-setupd only confirms a system update after this guard has run to the end in this boot.
+    # If it fails anywhere (even while putting files back, or before it could write trial.json),
+    # evo-setupd still starts, because it serves the desktop, but it confirms nothing and Evo
+    # Update says the update didn't finish; the next start tries again.
+    try:
+        os.remove(STATUS)
+    except OSError:
+        pass
     try:
         main()
     except Exception as e:
-        # evo-setupd still starts (it serves the desktop), but an unfinished update is never
-        # confirmed: trial.json stays "installing" or "rollback", and the next start puts the
-        # old files back
         log("error: %s" % e)
-        sys.exit(0)
+        status("failed: %s" % str(e)[:300])
+        return
+    status("ok")
+
+
+if __name__ == "__main__":
+    run()
+    sys.exit(0)

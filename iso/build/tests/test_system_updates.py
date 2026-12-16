@@ -43,7 +43,7 @@ guard_reps = [('ROOT = "/"', 'ROOT = %r' % ROOT)]
 
 def guard():
     g = load(os.path.join(OV, "usr/local/lib/evo/evo-sysguard"), guard_reps)
-    g["main"]()
+    g["run"]()
 
 # the "installed" (old) system files and a builtin 1.4.0 desktop
 OLD = {}
@@ -231,21 +231,74 @@ def restore_old():
     for p, d in OLD.items():
         open(ROOT + p, "wb").write(d)
 
+def iso_repaired():
+    # what Upgrade from the ISO does to the recovery records (tested end to end further down)
+    for f in ("trial.json", "backup"):
+        p = STATE + "/system/" + f
+        if os.path.isdir(p): shutil.rmtree(p)
+        elif os.path.exists(p): os.remove(p)
+
 def staged_and_applied(version):
-    restore_old(); reset_desk(); publish(version=version)
+    iso_repaired(); restore_old(); reset_desk()
+    shutil.rmtree(STATE + "/desktop", ignore_errors=True)   # start from the builtin desktop each time
+    publish(version=version)
     do_check(); do_install(); guard()
     return json.load(open(STATE + "/system/trial.json"))["state"] == "trial" and files_now() == NEW
 
 # --- a damaged backup is never put back ---
-ok = staged_and_applied("1.4.7")
+ok = staged_and_applied("1.4.6")
 mgr = "usr/local/bin/evo-manager"
 meta = json.load(open(STATE + "/system/backup/backup.json"))
 open(STATE + "/system/backup/files/" + mgr, "ab").write(b"#damaged")
+inst_before = open(STATE + "/system/installed.json").read() if os.path.exists(STATE + "/system/installed.json") else None
 guard()
 now = files_now()
 check("backups are saved with their hashes", ok and all(isinstance(v, str) and len(v) == 64 for v in meta["files"].values()), meta)
 check("a damaged backup is not put back (the current file is kept)", now[mgr] == NEW[mgr]
       and all(now[p] == OLD[p] for p in OLD if p != mgr))
+t = json.load(open(STATE + "/system/trial.json"))
+r = json.load(open(STATE + "/system/result.json"))
+inst_after = open(STATE + "/system/installed.json").read() if os.path.exists(STATE + "/system/installed.json") else None
+check("an incomplete rollback says so and names the files it couldn't put back",
+      t["state"] == "incomplete" and t["failed"] == [mgr] and r["incomplete"] and not r["ok"]
+      and r["failed"] == [mgr] and "restored" not in r, (t, r))
+check("an incomplete rollback doesn't claim the old version is installed", inst_after == inst_before, (inst_before, inst_after))
+svc["_sys_confirm"]()
+check("the health check never confirms the mixed files", json.load(open(STATE + "/system/trial.json"))["state"] == "incomplete")
+ss = svc["sys_state"]()
+check("Evo Update is told which files couldn't be put back", ss["recovery"] == "incomplete" and ss["failed"] == [mgr], ss)
+publish(version="1.4.7"); svc["DESK"].update(available=None); do_check()
+av = svc["DESK"]["available"]
+check("no new system files are staged while recovery is incomplete", av is None or av.get("system_files") == 0, av)
+guard()
+check("each start tries the rollback again and stays truthful", json.load(open(STATE + "/system/trial.json"))["state"] == "incomplete"
+      and files_now()[mgr] == NEW[mgr])
+
+# --- a missing backup record is reported, not treated as nothing to restore ---
+ok = staged_and_applied("1.4.7")
+os.remove(STATE + "/system/backup/backup.json")
+guard()
+t = json.load(open(STATE + "/system/trial.json"))
+check("a missing backup record leaves an incomplete-recovery state", ok and t["state"] == "incomplete"
+      and "backup.json" in t["failed"] and files_now() == NEW, t)
+
+# --- the guard failing during a rollback: nothing is confirmed, Evo Update is told ---
+ok = staged_and_applied("1.4.7")
+g = load(os.path.join(OV, "usr/local/lib/evo/evo-sysguard"), guard_reps)
+def broken(*a, **k): raise OSError(30, "Read-only file system")
+g["write_json"] = broken
+g["run"]()
+t = json.load(open(STATE + "/system/trial.json"))
+status = open(ROOT + "run/evo-sysguard").read()
+check("a guard that fails before it can write anything records the failure for this boot",
+      ok and t["state"] == "trial" and status.startswith("failed"), (t, status))
+svc["_sys_confirm"]()
+check("an update is never confirmed after the guard failed, even if trial.json still says trial",
+      os.path.exists(STATE + "/system/trial.json") and files_now() == NEW)
+check("Evo Update is told the update didn't finish", svc["sys_state"]()["recovery"] == "failed")
+guard()
+check("the next clean start puts the old files back", files_now() == OLD and not os.path.exists(STATE + "/system/trial.json")
+      and open(ROOT + "run/evo-sysguard").read() == "ok")
 
 # --- a rollback cut short is finished at the next start and never confirmed ---
 ok = staged_and_applied("1.4.8")
@@ -433,6 +486,37 @@ r = json.load(open(STATE + "/system/result.json"))
 check("a confirm cut short is rolled back with consistent records", files_now() == OLD and not r["ok"]
       and json.load(open(STATE + "/system/installed.json"))["version"] == "1.4.0"
       and r.get("restored") == "1.4.0", r)
+
+# --- HTTP: the body length is checked before anything is read ---
+import socket
+svc["H"].timeout = 2
+def raw_post(path, headers, body=b"", hold=False):
+    c = socket.create_connection(("127.0.0.1", 8199), timeout=6)
+    hdr = "POST %s HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Evo: 1\r\nContent-Type: application/json\r\n" % path
+    hdr += "".join("%s: %s\r\n" % kv for kv in headers) + "\r\n"
+    c.sendall(hdr.encode() + body)
+    t0 = time.time()
+    try:
+        data = c.recv(4096)
+    except socket.timeout:
+        data = b""
+    c.close()
+    return data.split(b"\r\n", 1)[0].decode(errors="replace"), time.time() - t0
+import time
+st, _ = raw_post("/api/unlock", [("Content-Length", "-5")])
+check("a negative Content-Length is refused", " 400 " in st, st)
+st, _ = raw_post("/api/unlock", [("Content-Length", "12abc")])
+check("a non-numeric Content-Length is refused", " 400 " in st, st)
+st, _ = raw_post("/api/unlock", [("Content-Length", "70000")])
+check("an oversized body is refused before it is read", " 413 " in st, st)
+st, _ = raw_post("/api/unlock", [("Transfer-Encoding", "chunked")], b"2\r\n{}\r\n0\r\n\r\n")
+check("a chunked body is refused", " 400 " in st, st)
+st, dt = raw_post("/api/unlock", [("Content-Length", "50")], b'{"a"')
+check("a body shorter than its Content-Length times out and is refused", (" 400 " in st or st == "") and dt < 5, (st, dt))
+st, _ = raw_post("/api/unlock", [("Content-Length", "2")], b"[]")
+check("a body that isn't a JSON object is refused", " 400 " in st, st)
+st, _ = raw_post("/api/prefs", [("Content-Length", "2")], b"{}")
+check("a well-formed request still reaches the API", " 400 " not in st and st.startswith("HTTP/1."), st)
 
 # --- release without system files (like 1.4.0) still works ---
 reset_desk()
