@@ -761,8 +761,8 @@ def _sys_needed(spec):
 
 def _sys_need(m, spec):
     """The system files release m would change; none if they are older than what is installed."""
-    if not spec or not installed_system():
-        return []
+    if not spec or not installed_system() or os.path.exists(SYS_TRIAL):
+        return []   # nothing new while an earlier system update is still on trial or being undone
     try:
         with open(SYS_INSTALLED) as f:
             have = json.load(f).get("version")
@@ -850,9 +850,23 @@ def sys_state():
         except Exception:
             return None
     pend = rd(SYS_PEND + "/stage.json")
-    return {"pending": (pend or {}).get("version"), "trial": (rd(SYS_TRIAL) or {}).get("version"),
+    tr = rd(SYS_TRIAL) or {}
+    return {"pending": (pend or {}).get("version"), "trial": tr.get("version"),
+            # set while this service runs only if evo-sysguard couldn't finish: installing,
+            # rollback (a restart finishes it) or incomplete (the ISO repairs it)
+            "recovery": tr.get("state") if tr.get("state") in ("installing", "rollback", "incomplete")
+            else ("failed" if tr and _guard_status().startswith("failed") else None),
+            "failed": tr.get("failed") if isinstance(tr.get("failed"), list) else [],
             "installed": (rd(SYS_INSTALLED) or {}).get("version"), "result": rd(SYS_RESULT),
             "upgrade_unfinished": os.path.isfile(SYS_DIR + "/upgrade.json")}
+
+
+def _guard_status():
+    try:
+        with open(SYS_ROOT + "run/evo-sysguard") as f:
+            return f.read(400)
+    except OSError:
+        return ""
 
 
 def _sys_confirm():
@@ -872,8 +886,8 @@ def _sys_confirm():
                 t = json.load(f)
         except Exception:
             return
-        if t.get("state") != "trial":
-            return
+        if t.get("state") != "trial" or _guard_status() != "ok":
+            return   # never confirm unless evo-sysguard finished cleanly in this boot
         for path, data in ((SYS_INSTALLED, {"version": t.get("version"), "time": int(time.time())}),
                            (SYS_RESULT, {"version": t.get("version"), "ok": True, "time": int(time.time())})):
             with open(path + ".tmp", "w") as f:
@@ -1284,6 +1298,7 @@ SETUP_API = {"network": api_network, "time": api_time, "account": api_account,
 
 class H(BaseHTTPRequestHandler):
     server_version = "evo-setupd"
+    timeout = 15   # seconds a connection may stay silent (slow or stuck clients are dropped)
 
     def log_message(self, *a):
         pass
@@ -1353,10 +1368,26 @@ class H(BaseHTTPRequestHandler):
         path = urlparse(self.path).path
         if not self.trusted() or "application/json" not in (self.headers.get("Content-Type") or ""):
             return self.send(403, {"error": "forbidden"})
+        # the body length must be a plain number within the limit, and exactly that many bytes
+        # must arrive; anything else is refused before or instead of being used
+        limit = PREFS_MAX if path == "/api/prefs" else 65536
+        cl = (self.headers.get("Content-Length") or "").strip()
+        if self.headers.get("Transfer-Encoding") or not cl.isdigit() or not cl.isascii():
+            self.close_connection = True
+            return self.send(400, {"error": "Bad request"})
+        n = int(cl)
+        if n > limit:
+            self.close_connection = True
+            return self.send(413, {"error": "Request too large"})
         try:
-            n = min(int(self.headers.get("Content-Length") or 0), PREFS_MAX if path == "/api/prefs" else 65536)
-            body = json.loads(self.rfile.read(n) or b"{}")
+            raw = self.rfile.read(n) if n else b""
+            if len(raw) != n:
+                raise ValueError("short body")
+            body = json.loads(raw or b"{}")
+            if not isinstance(body, dict):
+                raise ValueError("not an object")
         except Exception:
+            self.close_connection = True
             return self.send(400, {"error": "Bad request"})
         name = path.rsplit("/", 1)[-1]
         try:
