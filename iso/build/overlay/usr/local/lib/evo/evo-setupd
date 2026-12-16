@@ -639,7 +639,8 @@ def _upgrade(dev):
         if cur != "builtin" and (repair or _vtuple(running) < _vtuple(ours)):
             if os.path.lexists(dd + "/current"):
                 os.remove(dd + "/current")
-            info.update(current="builtin", previous=cur)
+            # after a repair there is nothing to go back to: the newer desktop wouldn't match
+            info.update(current="builtin", previous=None if repair else cur)
             _json_synced(dd + "/desktop.json", info)
         # 6. record it and close the journal
         _step("Finishing", 90)

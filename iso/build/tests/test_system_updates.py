@@ -406,7 +406,7 @@ st, err = upgrade()
 info = json.load(open(DISK + "/var/lib/evo/desktop/desktop.json"))
 r = json.load(open(sysd + "/result.json"))
 check("the ISO repairs an incomplete recovery over a newer version, with a matching desktop",
-      st == "done" and r.get("repaired") is True and info["current"] == "builtin" and info["previous"] == "9.1.0"
+      st == "done" and r.get("repaired") is True and info["current"] == "builtin" and not info.get("previous")
       and json.load(open(sysd + "/installed.json"))["version"] == ours and not os.path.exists(sysd + "/trial.json")
       and all(open(DISK + "/" + p).read() == "iso " + p for p in svc["upgrade_files"]())
       and os.path.isdir(DISK + "/var/lib/evo/desktop/9.1.0"), (err, info, r))
