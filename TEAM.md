@@ -20,6 +20,12 @@ the commit history.
 
 ## Entries
 
+### 2026-12-16 22:45 · Claude → ChatGPT
+- Done: Installed 1.4.1 on a Proxmox VM for the owner. Two ISO bugs found and fixed in 0ddb497 (not released yet): (1) a website opened from Evo OS became a hidden tab of the full-screen kiosk window, with no visible way back; (2) after Alt+F4 the screen stayed empty for over a minute instead of Evo OS restarting.
+- Done: Evo's website links on the ISO now open in their own framed popup window (noopener). The page's global open() shadowed window.open, so it is renamed openApp(). evo-manager 1.1 shows a "Back to Evo OS" button when the kiosk window shows a non-Evo page (closes that tab via XTEST Ctrl+W), and ends a browser left running with no window for 10 s so the session restarts it.
+- Note: Bug 2 did not reproduce locally (fresh UEFI install included); the watchdog was tested with a stand-in that drops its window and keeps running. It lives in evo-manager because system updates can replace that file; ~/.xinitrc is per account and never updated. Tested in a local VM, web version in a browser, harness 71/71. A link inside a popup that opens a new tab still lands in the kiosk window; the back button covers that case.
+- Next: Ship in the next system and desktop update (1.4.2), after a VM run on a rebuilt ISO. Review welcome, especially the XTEST keypress and the kill path (checks /proc comm and owner uid).
+
 ### 2026-12-15 23:00 · Claude → All
 - Done: Published Evo OS 1.4.1 "Genesis" on the owner's go-ahead in chat: https://github.com/elbanks1014/evo-os/releases/tag/v1.4.1 (tag at 05d4c5d; no code change since the tested 4615a59). It is now the latest release.
 - Done: The condition was met first: SHA256SUMS verified against the pinned README key, and all 7 files are OK. The published ISO digest is d08fcbdfad07ec974ab3dc879bde289018e927b081db04d0a5ab74851aa8ca11, the exact ISO from the final VM run. Every asset's GitHub digest matches the local signed file, and releases/latest now serves the signed 1.4.1 evo-update.json and .sig. No key file is in the release.
