@@ -486,6 +486,11 @@ const store={get(k,d){try{const v=localStorage.getItem('evo.'+k);return v==null?
    back with the page, where it is the one that counts. */
 function prefSnap(){const o={};try{for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k&&k.startsWith('evo.'))o[k]=localStorage.getItem(k)}}catch(e){}return o}
 function prefPush(){clearTimeout(prefSync.t);prefSync.t=0;fetch('/api/prefs',{method:'POST',keepalive:true,headers:{'X-Evo':'1','Content-Type':'application/json'},body:JSON.stringify({prefs:prefSnap()})}).catch(()=>{})}
+// On the Evo OS ISO the desktop fills the screen, so websites get a window of their own
+// (title bar, close button) instead of covering Evo OS. noopener: the site can't reach this page.
+const WEBWHERE=window.EVO_NATIVE?'in a new window':'in your browser';
+function openWeb(u){const w=Math.min(1280,screen.availWidth-80),h=Math.min(820,screen.availHeight-80);window.open(u,'_blank',`noopener,popup,width=${w},height=${h}`)}
+if(window.EVO_NATIVE)document.addEventListener('click',e=>{const a=e.target.closest&&e.target.closest('a[target="_blank"]');if(!a||!/^https?:/i.test(a.href))return;e.preventDefault();openWeb(a.href)},true);
 function prefSync(){if(!window.EVO_NATIVE||!EVO_NATIVE.prefsync)return;clearTimeout(prefSync.t);prefSync.t=setTimeout(prefPush,250)}
 if(window.EVO_NATIVE&&EVO_NATIVE.prefsync){try{const p=EVO_NATIVE.prefs;if(p&&typeof p==='object'){Object.keys(prefSnap()).forEach(k=>{if(!(k in p))localStorage.removeItem(k)});Object.keys(p).forEach(k=>{if(k.startsWith('evo.')&&typeof p[k]==='string')localStorage.setItem(k,p[k])})}}catch(e){}addEventListener('pagehide',()=>{if(prefSync.t)prefPush()})}
 
@@ -649,9 +654,9 @@ const TASKPIN=['evo','explorer','browser','notes','term','settings'];
 /* ---------- window manager ---------- */
 const desk=$('#desk');let Z=10,WID=0;const WINS=[];
 const SVGB={min:'<path d="M1 6h10"/>',max:'<rect x="1.5" y="1.5" width="9" height="9" rx="1"/>',x:'<path d="M1 1l10 10M11 1 1 11"/>'};
-function open(id,arg){
+function openApp(id,arg){
   const a=APPS[id];if(!a)return;
-  if(id==='evo'&&S.evo!=='1'){toast('Evo is turned off','Turn it on in Settings › Evo AI.');return open('settings','evo')}
+  if(id==='evo'&&S.evo!=='1'){toast('Evo is turned off','Turn it on in Settings › Evo AI.');return openApp('settings','evo')}
   evoTrack(id);
   if(id==='music'){const mw=WINS.find(w=>w.app==='music');if(mw){mw.el.classList.remove('min');focus(mw);if(arg)MUSIC.playId(arg);return mw}}
   const ex=WINS.find(w=>w.app===id&&!arg);if(ex&&id!=='notes'&&id!=='explorer'&&id!=='browser'){focus(ex);ex.el.classList.remove('min');return ex}
@@ -723,7 +728,7 @@ function renderTasks(){
   $('#tvbtn').onclick=e=>{e.stopPropagation();toggleTV()};
   document.querySelectorAll('.tb[data-id]').forEach(b=>b.onclick=()=>{
     const id=b.dataset.id,run=WINS.filter(w=>w.app===id);closeFlies();$('#tv').hidden=true;
-    if(!run.length)return open(id);
+    if(!run.length)return openApp(id);
     const w=run[run.length-1];
     if(w===active&&!w.el.classList.contains('min'))minimise(w);else{w.el.classList.remove('min');focus(w)}
   });
@@ -762,13 +767,13 @@ function renderStart(){
   const files=allFiles.filter(x=>x.f.name.toLowerCase().includes(q)).slice(0,q?8:6);
   $('#rech').textContent=q?'Files':'Recommended';
   $('#recs').innerHTML=files.map((x,i)=>`<button class="rec" data-i="${allFiles.indexOf(x)}">${fileIcon(x.f)}<span>${esc(x.f.name)}<small>${esc(x.p.join(' › '))}</small></span></button>`).join('');
-  document.querySelectorAll('#pins .app').forEach(b=>b.onclick=()=>{closeFlies();open(b.dataset.id)});
+  document.querySelectorAll('#pins .app').forEach(b=>b.onclick=()=>{closeFlies();openApp(b.dataset.id)});
   document.querySelectorAll('#recs .rec').forEach(b=>b.onclick=()=>{closeFlies();openFile(allFiles[b.dataset.i].f)});
 }
 $('#q').addEventListener('input',renderStart);
 $('#q').addEventListener('keydown',e=>{if(e.key==='Enter'){const b=document.querySelector('#pins .app,#recs .rec');b?.click()}});
-$('#mebtn').onclick=()=>{closeFlies();open('settings','account')};
-$('#qset').onclick=()=>{closeFlies();open('settings')};
+$('#mebtn').onclick=()=>{closeFlies();openApp('settings','account')};
+$('#qset').onclick=()=>{closeFlies();openApp('settings')};
 $('#power').onclick=()=>{closeFlies();boot(true)};
 $('#lockb').onclick=()=>{closeFlies();lock()};
 
@@ -806,20 +811,20 @@ let tt;function toast(t,m){NLOG.push({t,m,d:new Date()});if(NLOG.length>30)NLOG.
 const DICONS=[['This PC','explorer',ICON.explorer],['Evo Browser','browser',ICON.browser],['Evo Music','music',ICON.music],['Welcome to Evo.txt','file:Desktop/Welcome to Evo.txt',ICON.file],['Notes','notes',ICON.notes],['Evo Terminal','term',ICON.term],['Sketch','paint',ICON.paint],['Recycle bin','bin',ICON.trash]];
 const coarse=matchMedia('(pointer:coarse)').matches;
 $('#icons').innerHTML=DICONS.map((d,i)=>`<button class="dic" data-i="${i}">${d[2]}<span>${esc(d[0])}</span></button>`).join('');
-const launch=t=>{if(t.startsWith('file:'))openFile(resolve(t.slice(5).split('/')));else if(t==='bin')toast('Recycle bin','The recycle bin is empty.');else open(t)};
+const launch=t=>{if(t.startsWith('file:'))openFile(resolve(t.slice(5).split('/')));else if(t==='bin')toast('Recycle bin','The recycle bin is empty.');else openApp(t)};
 document.querySelectorAll('.dic').forEach(b=>{b.onclick=()=>{document.querySelectorAll('.dic').forEach(x=>x.classList.toggle('sel',x===b));if(coarse)launch(DICONS[b.dataset.i][1])};b.ondblclick=()=>launch(DICONS[b.dataset.i][1]);b.onkeydown=e=>{if(e.key==='Enter')launch(DICONS[b.dataset.i][1])}});
 desk.addEventListener('pointerdown',e=>{if(e.target===desk||e.target.id==='icons')document.querySelectorAll('.dic').forEach(x=>x.classList.remove('sel'))});
 desk.addEventListener('contextmenu',e=>{if(e.target.closest('.win'))return;e.preventDefault();
   const m=$('#ctx');m.innerHTML=`<button data-c="refresh">Refresh</button><button data-c="notes">New note</button><button data-c="term">Open in Terminal</button><hr><button data-c="wall">Next wallpaper</button><button data-c="pers">Personalise</button><button data-c="about">About Evo OS</button>`;
   m.hidden=false;m.style.left=Math.min(e.clientX,innerWidth-230)+'px';m.style.top=Math.min(e.clientY,innerHeight-280)+'px';
   m.querySelectorAll('button').forEach(b=>b.onclick=()=>{m.hidden=true;const c=b.dataset.c;
-    if(c==='refresh'){desk.style.opacity=.6;setTimeout(()=>desk.style.opacity=1,120)}else if(c==='wall'){S.wall=(S.wall+1)%WALLS.length;store.set('wall',S.wall);applyLook();refreshSettings()}else if(c==='pers')open('settings');else open(c)})});
+    if(c==='refresh'){desk.style.opacity=.6;setTimeout(()=>desk.style.opacity=1,120)}else if(c==='wall'){S.wall=(S.wall+1)%WALLS.length;store.set('wall',S.wall);applyLook();refreshSettings()}else if(c==='pers')openApp('settings');else openApp(c)})});
 
 /* ---------- open file ---------- */
-function openFile(f){if(!f)return;if(f.kids)return open('explorer',f);
-  if(f.img!=null){const w=open('settings','pers');toast('Picture','Use it as your wallpaper from Personalise.');return}
-  if(f.music)return open('music',f.music);
-  open('notes',f)}
+function openFile(f){if(!f)return;if(f.kids)return openApp('explorer',f);
+  if(f.img!=null){const w=openApp('settings','pers');toast('Picture','Use it as your wallpaper from Personalise.');return}
+  if(f.music)return openApp('music',f.music);
+  openApp('notes',f)}
 
 /* ===== File Explorer ===== */
 function explorer(el,w,start){
@@ -847,7 +852,7 @@ function notes(el,w,f){
   const info=m=>{st.textContent=(m?m+' · ':'')+ta.value.length+' characters · '+(ta.value.trim()?ta.value.trim().split(/\s+/).length:0)+' words'};
   const save=()=>{const s=store.get('notes',{});s[key]=ta.value;store.set('notes',s);if(f)f.text=ta.value;info('Saved')};
   let t;ta.oninput=()=>{info('Editing');clearTimeout(t);t=setTimeout(save,700)};
-  el.querySelector('[data-s]').onclick=save;el.querySelector('[data-n]').onclick=()=>open('notes',{name:'Untitled '+(WID+1)+'.txt',text:''});
+  el.querySelector('[data-s]').onclick=save;el.querySelector('[data-n]').onclick=()=>openApp('notes',{name:'Untitled '+(WID+1)+'.txt',text:''});
   el.querySelector('[data-c]').onclick=async()=>{try{await navigator.clipboard.writeText(ta.value);info('Copied')}catch(e){ta.select();info('Press Ctrl+C to copy')}};
   el.querySelector('input').onkeydown=e=>{if(e.key==='Enter'){const q=e.target.value;if(!q)return;const i=ta.value.toLowerCase().indexOf(q.toLowerCase(),ta.selectionEnd);const j=i<0?ta.value.toLowerCase().indexOf(q.toLowerCase()):i;if(j>=0){ta.focus();ta.setSelectionRange(j,j+q.length)}else info('Not found')}};
   info();setTimeout(()=>ta.focus(),30)}
@@ -885,7 +890,7 @@ function term(el,w){
    ls:()=>{const n=resolve(cwd);return n.kids.map(k=>k.kids?k.name+'/':k.name).join('    ')||'(empty)'},
    cd:a=>{if(!a||a==='~'){cwd=[];return''}if(a==='..'){cwd.pop();return''}const n=resolve([...cwd,a]);if(n?.kids){cwd.push(a);return''}throw'cd: no such folder: '+a},
    cat:a=>{const n=resolve([...cwd,a||'']);if(n&&n.text!=null)return n.text;throw'cat: cannot read: '+(a||'')},
-   open:a=>{if(APPS[a]){open(a);return'Opening '+APPS[a].t}throw'open: unknown app. Try: apps'},
+   open:a=>{if(APPS[a]){openApp(a);return'Opening '+APPS[a].t}throw'open: unknown app. Try: apps'},
    apps:()=>Object.keys(APPS).map(k=>k+'  —  '+APPS[k].t).join('\n'),
    echo:a=>a||'',date:()=>new Date().toString(),whoami:()=>'evo',
    wall:a=>{const i=+a-1;/*1-based*/if(WALLS[i]){S.wall=i;store.set('wall',i);applyLook();refreshSettings();return'Wallpaper: '+WALLS[i].n}throw'wall: pick 1-'+WALLS.length},
@@ -1046,7 +1051,7 @@ function settings(el,w,tab){
       <div class="card"><h4>Devices and drivers</h4><p style="margin:0 0 10px;color:var(--mut)">See the hardware Evo OS found on this computer and where to get its drivers.</p><button class="bbtn" data-dev>Open Devices &amp; drivers</button></div>
       <div class="card"><h4>Processes</h4><dl><dt>Open windows</dt><dd>${WINS.length}</dd><dt>CPU threads</dt><dd>${navigator.hardwareConcurrency||'—'}</dd><dt>Language</dt><dd>${esc(navigator.language)}</dd></dl></div>
       <div class="card"><h4>Reset</h4><p style="margin:0 0 10px;color:var(--mut)">Clears saved notes, wallpaper and accent in this browser.</p><button data-r style="padding:10px 16px;border-radius:6px;background:var(--hov);min-height:44px">Reset Evo OS</button></div>`;
-      sec.querySelector('[data-dev]').onclick=()=>open('devices');
+      sec.querySelector('[data-dev]').onclick=()=>openApp('devices');
       sec.querySelector('[data-r]').onclick=()=>{try{Object.keys(localStorage).filter(k=>k.startsWith('evo.')).forEach(k=>localStorage.removeItem(k))}catch(e){}prefSync();S={...DEF};EVOMEM=[];EVOUSE={apps:{},hours:{}};tog=TOG.map(t=>t[1]);renderTog();applyQuick();applyLook();refreshSettings();toast('Evo OS reset','Settings are back to their defaults.')}}
     else if(cur==='account'){sec.innerHTML=`<h2>Account</h2><div class="card" style="display:flex;gap:16px;align-items:center"><span class="av" style="width:64px;height:64px;font-size:26px">E</span><div><b style="font-size:18px;font-weight:600">${esc(window.EVO_NATIVE&&window.EVO_NATIVE.name||'Evo user')}</b><div style="color:var(--mut)">Local account · Administrator</div></div></div><div class="card"><h4>Sign-in options</h4><p style="margin:0;color:var(--mut)">This is a browser desktop, so there is no password to set.</p></div>`}
     else{sec.innerHTML=`<h2>About</h2><div class="card"><dl><dt>Edition</dt><dd>Evo OS Home</dd><dt>Version</dt><dd>${window.EVO_NATIVE&&EVO_NATIVE.version?esc(EVO_NATIVE.version.version+(EVO_NATIVE.version.name?' "'+EVO_NATIVE.version.name+'"':'')):'1.4 "Genesis"'}</dd><dt>Build</dt><dd>26.12 (2026 Update)</dd><dt>Shell</dt><dd>evosh 0.9</dd></dl></div>`}
@@ -1086,7 +1091,7 @@ function browser(el,w,startUrl){
   function render(t){const u=t.url,P=t.el;t.title=titleOf(u);let h;
     if(u==='evo://newtab')h=`<div class="bhero"><img class="blogo" src="${BLOGO()}" alt=""><h1>Evo Browser</h1><form data-s><input aria-label="Search or type a web address" placeholder="Search or type a web address"></form></div>
       <div class="tiles">${EVOPAGES.slice(1).map(p=>`<a class="tile" data-go="${p[0]}">${p[1]}<small>${p[0]}</small></a>`).join('')}</div>
-      <h2>Websites</h2><div class="tiles">${['wikipedia.org','github.com','youtube.com','developer.mozilla.org'].map(d=>`<a class="tile" data-go="https://${d}">${d}<small>Opens in your browser</small></a>`).join('')}</div>`;
+      <h2>Websites</h2><div class="tiles">${['wikipedia.org','github.com','youtube.com','developer.mozilla.org'].map(d=>`<a class="tile" data-go="https://${d}">${d}<small>Opens ${WEBWHERE}</small></a>`).join('')}</div>`;
     else if(u==='evo://help')h=`<h1>Evo OS help</h1><p>Quick guide to everything on your Evo desktop.</p>
       <h2>Windows</h2><p>Drag a title bar to move a window. Drag it to the left or right edge to fill half the screen, into a corner for a quarter, or to the top to maximise. Hover the maximise button for more layouts. Double-click a title bar to maximise.</p>
       <h2>Taskbar</h2><p>Task view (next to Start) shows every open window. Click the clock for notifications and the calendar. The thin strip at the far right shows the desktop. Move the taskbar to the top in Settings › Taskbar &amp; Start.</p>
@@ -1100,9 +1105,9 @@ function browser(el,w,startUrl){
       <p style="margin-top:14px">Whole page: ${memInfo()}.</p>`;
     else if(u.startsWith('evo://search')){const q=decodeURIComponent(u.split('q=')[1]||''),hit=EVOPAGES.filter(p=>p[1].toLowerCase().includes(q.toLowerCase()));
       h=`<h1>Results for “${esc(q)}”</h1>${hit.length?`<h2>In Evo OS</h2><div class="tiles">${hit.map(p=>`<a class="tile" data-go="${p[0]}">${p[1]}<small>${p[0]}</small></a>`).join('')}</div>`:''}
-      <h2>On the web</h2><p><a href="https://duckduckgo.com/?q=${encodeURIComponent(q)}" target="_blank" rel="noopener">Search the web for “${esc(q)}” ↗</a> opens in your browser.</p>`}
+      <h2>On the web</h2><p><a href="https://duckduckgo.com/?q=${encodeURIComponent(q)}" target="_blank" rel="noopener">Search the web for “${esc(q)}” ↗</a> opens ${WEBWHERE}.</p>`}
     else if(/^https?:/.test(u)){let host=u;try{host=new URL(u).hostname}catch(e){}
-      h=`<div class="ext"><svg viewBox="0 0 24 24" width="56" height="56" style="stroke:var(--ac);fill:none;stroke-width:1.5">${BI.page}</svg><b>${esc(host)}</b><p>Websites open in your own browser. Evo OS runs inside a shared page that isn't allowed to show other websites, so this tab just keeps the link and uses almost no memory.</p><a class="go" href="${esc(u)}" target="_blank" rel="noopener">Open ${esc(host)} ↗</a></div>`}
+      h=`<div class="ext"><svg viewBox="0 0 24 24" width="56" height="56" style="stroke:var(--ac);fill:none;stroke-width:1.5">${BI.page}</svg><b>${esc(host)}</b><p>${window.EVO_NATIVE?'Websites open in a window of their own. Close it to come back to Evo OS. This tab just keeps the link.':'Websites open in your own browser. Evo OS runs inside a shared page that isn\'t allowed to show other websites, so this tab just keeps the link and uses almost no memory.'}</p><a class="go" href="${esc(u)}" target="_blank" rel="noopener">Open ${esc(host)} ↗</a></div>`}
     else h=`<h1>Page not found</h1><p>Evo Browser doesn't have a page called ${esc(u)}. Try <a data-go="evo://newtab">New tab</a>.</p>`;
     P.innerHTML=h;
     P.querySelector('[data-live=mem]')&&(P.querySelector('[data-live=mem]').innerHTML=memTable());
@@ -1290,7 +1295,7 @@ function devices(el,w){
       <div class="dvb"><button class="bbtn" data-scan>Scan again</button><button class="bbtn" data-copy>Copy report</button></div></div>
      <div class="drv"><h4>Get the right drivers for this PC</h4><p>Evo OS runs inside your web browser, so ${esc(h.os.name)} installs your computer's real drivers. Here's exactly where to get them for the hardware found below.</p>
       ${d?`<a class="go" href="${d[0]}" target="_blank" rel="noopener">Get the ${esc(h.gpu.name)} driver ↗</a>`:''}
-      <ol>${osSteps(h).map(x=>`<li>${x}</li>`).join('')}</ol><p style="margin:0;font-size:13px">Links open on the manufacturer's official site in your browser.</p></div>
+      <ol>${osSteps(h).map(x=>`<li>${x}</li>`).join('')}</ol><p style="margin:0;font-size:13px">Links open on the manufacturer's official site ${WEBWHERE}.</p></div>
      <div class="dvg">
       ${card('gpu','Graphics card',h.gpu.name,[h.gpu.vendor,h.gpu.api&&'driver: '+h.gpu.api,h.gpu.webgpu&&'WebGPU ready'].filter(Boolean).join(' · '),h.gpu.accel,h.gpu.accel?'Working · hardware acceleration on':'Acceleration off')}
       ${card('cpu','Processor',h.cpu.threads?h.cpu.threads+' threads':'Processor',h.os.arch,!!h.cpu.threads)}
@@ -1330,16 +1335,16 @@ function evoSetting(k,v){v=String(v||'').toLowerCase();const M={theme:['theme',[
 function evoMusic(action,track){action=String(action||'play').toLowerCase();
   if(action==='pause'||action==='stop'){MUSIC.pause();return'Music paused'}if(action==='next'){MUSIC.next();return'Next song'}if(action==='previous'||action==='prev'){MUSIC.prev();return'Previous song'}
   const q=String(track||'').toLowerCase(),t=q?MUSIC.list().find(x=>x.n.toLowerCase().includes(q)):null;if(q&&!t)throw new Error('No song called '+track);
-  const st=MUSIC.state();if(t)open('music',t.id);else if(st.cur){open('music');if(!st.playing)MUSIC.resume()}else open('music',MUSIC.list()[0].id);return'Playing '+(MUSIC.state().cur||MUSIC.list()[0]).n}
-function evoNote(title,text){const name=(String(title||'Evo note').replace(/[\\/:*?"<>|]/g,'').trim().slice(0,40)||'Evo note')+'.txt',t=String(text||'');const s=store.get('notes',{});s['file:'+name]=t;store.set('notes',s);open('notes',{name,text:t});return name}
+  const st=MUSIC.state();if(t)openApp('music',t.id);else if(st.cur){openApp('music');if(!st.playing)MUSIC.resume()}else openApp('music',MUSIC.list()[0].id);return'Playing '+(MUSIC.state().cur||MUSIC.list()[0]).n}
+function evoNote(title,text){const name=(String(title||'Evo note').replace(/[\\/:*?"<>|]/g,'').trim().slice(0,40)||'Evo note')+'.txt',t=String(text||'');const s=store.get('notes',{});s['file:'+name]=t;store.set('notes',s);openApp('notes',{name,text:t});return name}
 function evoTools(log){const str={type:'string'};const T=[
   {name:'open_app',description:'Open an Evo OS app. app is one of: '+Object.keys(APPS).filter(k=>k!=='evo').map(k=>`${k} (${APPS[k].t})`).join(', '),inputSchema:{type:'object',properties:{app:str},required:['app']},
-   run:({app})=>{if(!APPS[app]||app==='evo')throw new Error('Unknown app '+app);open(app);return'Opened '+APPS[app].t}},
+   run:({app})=>{if(!APPS[app]||app==='evo')throw new Error('Unknown app '+app);openApp(app);return'Opened '+APPS[app].t}},
   {name:'set_wallpaper',description:'Change the desktop wallpaper. name is one of: '+WALLS.map(x=>x.n).join('; ')+'. Use "next" for the next one.',inputSchema:{type:'object',properties:{name:str},required:['name']},run:({name})=>'Wallpaper: '+setWall(name)},
   {name:'change_setting',description:'Change a setting. setting is one of: theme (light|dark|auto), taskbar_position (bottom|top), taskbar_size (normal|small), start_size (small|auto|large), window_corners (square|normal|round), transparent_windows, accent_title_bars, window_animations, remember_window_positions (on|off), desktop_icons (s|m|l|hide), text_size (s|m|l), logo_design (4 Genesis Orbital|1 Cosmic Evolution|2 Neon Core|3 Cosmic Neon Fusion|0 Classic), lock_screen (fantasy|emblem), wallpaper_motion (anim|static), wallpaper_rotation (off|900|3600|86400 seconds), accent (hex colour like #00abff), battery_saver, focus or night_light (on|off).',inputSchema:{type:'object',properties:{setting:str,value:str},required:['setting','value']},run:({setting,value})=>evoSetting(setting,value)},
   {name:'device_info',description:'Get the hardware Evo OS detected on this computer (graphics card, processor, memory, screen, operating system and more) and where to get drivers. Use it for questions about hardware, drivers or performance.',inputSchema:{type:'object',properties:{}},
    run:async()=>{const h=await HW.scan();return hwText(h)+'\nDrivers: '+hwDriverText(h)}},
-  {name:'open_devices',description:'Open the Devices & drivers app.',inputSchema:{type:'object',properties:{}},run:()=>{open('devices');return'Opened Devices & drivers'}},
+  {name:'open_devices',description:'Open the Devices & drivers app.',inputSchema:{type:'object',properties:{}},run:()=>{openApp('devices');return'Opened Devices & drivers'}},
   {name:'music',description:'Control Evo Music. action: play, pause, next or previous. Optional track: a song name, e.g. '+MUSIC.list().map(t=>t.n).join(', ')+'.',inputSchema:{type:'object',properties:{action:str,track:str},required:['action']},
    run:({action,track})=>evoMusic(action,track)},
   {name:'create_note',description:'Create a note in the Notes app and open it.',inputSchema:{type:'object',properties:{title:str,text:str},required:['title','text']},run:({title,text})=>'Created note '+evoNote(title,text)}];
@@ -1361,11 +1366,11 @@ function evoOffline(t){const s=t.toLowerCase().trim();let m;const nm=userName();
   if(/what do you know|what have you learn|about me/.test(s))return EVOMEM.length?'Here\'s what I know:\n'+EVOMEM.map(x=>'• '+x.t.replace(/^Their /,'Your ')).join('\n'):'I haven\'t learned anything about you yet. Tell me your name!';
   if(m=s.match(/^(?:play|put on)\s*(.*)$/)){const q=m[1].replace(/\b(some|music|song|a|the)\b/g,'').trim();return evoMusic('play',q)+'.'}
   if(/^(pause|stop)( the)?( music| song)?$/.test(s))return evoMusic('pause')+'.';if(/^(next|skip)( song| track)?$/.test(s))return evoMusic('next')+'.';
-  if(/driver|graphics card|\bgpu\b|hardware|my (pc|computer|specs)|processor|\bcpu\b/.test(s)){open('devices');const h=HW.last();return h?`Here's what I found: ${hwText(h,true)}\n${hwDriverText(h)}`:'Opening Devices & drivers so I can scan your hardware.'}
+  if(/driver|graphics card|\bgpu\b|hardware|my (pc|computer|specs)|processor|\bcpu\b/.test(s)){openApp('devices');const h=HW.last();return h?`Here's what I found: ${hwText(h,true)}\n${hwDriverText(h)}`:'Opening Devices & drivers so I can scan your hardware.'}
   if(/dark mode|go dark/.test(s)){setPref('theme','dark');return'Dark mode is on.'}
   if(/light mode/.test(s)){setPref('theme','light');return'Light mode is on.'}
   if(/wallpaper/.test(s)){const w=WALLS.find(x=>s.includes(x.n.toLowerCase().replace(' live','')));return'Wallpaper changed to '+setWall(w?w.n:'next')+'.'}
-  if(m=s.match(/^(?:open|launch|start)\s+(.+)/)){const q=m[1].replace(/^the\s+/,'');const id=Object.keys(APPS).find(k=>k!=='evo'&&(APPS[k].t.toLowerCase().includes(q)||k===q));if(id){open(id);return'Opening '+APPS[id].t+'.'}return'I couldn\'t find an app called '+m[1]+'.'}
+  if(m=s.match(/^(?:open|launch|start)\s+(.+)/)){const q=m[1].replace(/^the\s+/,'');const id=Object.keys(APPS).find(k=>k!=='evo'&&(APPS[k].t.toLowerCase().includes(q)||k===q));if(id){openApp(id);return'Opening '+APPS[id].t+'.'}return'I couldn\'t find an app called '+m[1]+'.'}
   if(/\b(time|date|day)\b/.test(s))return'It\'s '+new Date().toLocaleString([],{weekday:'long',hour:'numeric',minute:'2-digit',month:'long',day:'numeric'})+'.';
   if(/^(hi|hello|hey)\b/.test(s))return`Hi${nm?' '+nm:''}! What can I do for you?`;
   return'I\'m in basic mode here, so I can open apps, change wallpapers, switch light or dark mode, tell the time and remember what you tell me. On the published Evo OS page I answer anything, powered by Claude.'}
@@ -1410,7 +1415,7 @@ function about(el){el.innerHTML=`<div class="about"><img class="logo blogo" src=
 function boot(restart){const b=$('#boot');b.classList.remove('gone','run','off');void b.offsetWidth;b.classList.add('run');
   ['Starting Evo OS…','Loading Genesis core…','Preparing your desktop…','Almost there…'].forEach((m,i)=>setTimeout(()=>$('#bmsg').textContent=m,i*750));
   if(restart){[...WINS].forEach(close)}
-  setTimeout(()=>{if(!WINS.length){open('explorer');open('notes',FS.kids[0].kids[0])}lock(true);b.classList.add('gone');setTimeout(()=>b.classList.add('off'),700)},matchMedia('(prefers-reduced-motion:reduce)').matches?600:3300)}
+  setTimeout(()=>{if(!WINS.length){openApp('explorer');openApp('notes',FS.kids[0].kids[0])}lock(true);b.classList.add('gone');setTimeout(()=>b.classList.add('off'),700)},matchMedia('(prefers-reduced-motion:reduce)').matches?600:3300)}
 let firstUnlock=true;const LK=$('#lock');
 const lockTick=()=>{const d=new Date();$('#lt').textContent=d.toLocaleTimeString([],{hour:'numeric',minute:'2-digit'}).replace(/\s?[AP]M/i,'');$('#ld').textContent=d.toLocaleDateString([],{weekday:'long',month:'long',day:'numeric'})};
 function lock(){closeFlies();const n=1+Math.floor(Math.random()*4);const orbital=S.lockst==='emblem';LK.classList.remove('emb');LK.classList.toggle('orbital',orbital);const brand=LK.querySelector('.lockbrand img');brand.src=SLOGO();LK.style.backgroundImage=orbital?`url("${sized(WALLS.filter(w=>w.orb&&w.n!=='Genesis Orbital')[(n-1)%3].img)}")`:`url(assets/${TIER==='s'?'s/':''}lock${n}.jpg)`;lockTick();LK.classList.remove('off');void LK.offsetWidth;LK.classList.remove('gone');setTimeout(()=>(document.getElementById('lkp')||LK).focus(),50)}

@@ -7,9 +7,14 @@ A small reparenting X11 window manager with Evo-styled title bars.
   - Drag a title bar to move; double-click it to maximise.
   - Alt + left-drag moves a window, Alt + right-drag resizes it.
   - Alt+Tab switches windows, Alt+F4 closes, Alt+F10 maximises, Alt+F11 toggles fullscreen.
+  - If the Evo OS window shows a website instead of Evo OS (a site opened a new tab in
+    it), a "Back to Evo OS" button appears in the corner; it closes that tab.
+  - If the last window closes but its browser keeps running without a window, it is ended
+    so the session starts Evo OS again (the session restarts the browser when it exits).
 Supports the EWMH hints browsers use (fullscreen, maximise, active window, close).
 """
 import os
+import select
 import signal
 import sys
 import time
@@ -17,8 +22,13 @@ import time
 from Xlib import X, XK, Xatom, display, error
 from Xlib.protocol import event
 
+try:
+    from Xlib.ext import xtest
+except ImportError:  # pragma: no cover
+    xtest = None
+
 NAME = "Evo Manager"
-VERSION = "1.0"
+VERSION = "1.1"
 
 # Evo palette
 BG = 0x05091B          # Dark Void
@@ -35,6 +45,15 @@ BTN = 46               # title bar button width
 MIN_W, MIN_H = 160, 80
 DOUBLE_CLICK = 0.35
 
+# titles of the Evo OS pages (and Evo OS's own address, the title while a page loads);
+# any other title on the full-screen window means a website
+EVO_TITLES = ("Evo OS", "Evo Setup", "127.0.0.1:8088", "localhost:8088")
+BACK_DELAY = 1.5       # seconds a website must stay up before the back button shows
+BACK_X, BACK_Y, BACK_W, BACK_H = 16, 16, 176, 36
+WINDOWLESS_TERM = 10   # seconds a browser may run with no window before it is ended
+WINDOWLESS_KILL = 15   # ... and then forced to end
+BROWSERS = ("chromium", "chrome")
+
 
 class Client:
     def __init__(self, win, frame):
@@ -47,6 +66,7 @@ class Client:
         self.saved = None
         self.title = ""
         self.hover = None
+        self.pid = None
 
 
 class EvoManager:
@@ -90,6 +110,7 @@ class EvoManager:
         self.NET_LIST = a("_NET_CLIENT_LIST")
         self.NET_TYPE = a("_NET_WM_WINDOW_TYPE")
         self.NET_FRAME = a("_NET_FRAME_EXTENTS")
+        self.NET_PID = a("_NET_WM_PID")
         self.NO_FRAME_TYPES = {a("_NET_WM_WINDOW_TYPE_" + t) for t in
                                ("DOCK", "SPLASH", "NOTIFICATION", "TOOLTIP",
                                 "POPUP_MENU", "DROPDOWN_MENU", "COMBO", "DND")}
@@ -116,6 +137,19 @@ class EvoManager:
                 continue
         self.gc = self.root.create_gc(foreground=TEXT, background=BAR, line_width=2,
                                       **({"font": self.font} if self.font else {}))
+
+        # the "Back to Evo OS" button (hidden until a website covers Evo OS)
+        self.back = self.root.create_window(
+            BACK_X, BACK_Y, BACK_W, BACK_H, 0, self.scr.root_depth, X.InputOutput,
+            X.CopyFromParent, background_pixel=BAR, override_redirect=True,
+            event_mask=X.ExposureMask | X.ButtonPressMask | X.ButtonReleaseMask
+            | X.EnterWindowMask | X.LeaveWindowMask)
+        self.back_shown = False
+        self.back_hover = False
+        self.web_for = None      # the full-screen client showing a website
+        self.web_since = None
+        self.xtest = bool(xtest) and self.d.has_extension("XTEST")
+        self.windowless = None   # (browser pid, since) after the last window closed
 
         self.grab_keys()
         for w in self.root.query_tree().children:
@@ -227,6 +261,9 @@ class EvoManager:
         state = set(self.prop(win, self.NET_STATE, Xatom.ATOM) or [])
         c.fullscreen = self.NET_FS in state
         c.maxed = self.NET_MAXV in state and self.NET_MAXH in state
+        pid = self.prop(win, self.NET_PID, Xatom.CARDINAL)
+        c.pid = int(pid[0]) if pid else None
+        self.windowless = None
 
         win.change_save_set(X.SetModeInsert)
         win.change_attributes(event_mask=X.PropertyChangeMask | X.FocusChangeMask)
@@ -259,6 +296,8 @@ class EvoManager:
             except Exception:
                 pass
         c.frame.destroy()
+        if not self.clients and c.pid:
+            self.windowless = (c.pid, time.monotonic(), False)
         if self.focused is c:
             self.focused = None
             if self.order:
@@ -295,6 +334,8 @@ class EvoManager:
             self.order.remove(c)
         self.order.append(c)
         c.frame.configure(stack_mode=X.Above)
+        if self.back_shown:
+            self.back.configure(stack_mode=X.Above)
         if self.WM_TAKE_FOCUS in self.protocols(c.win):
             self.send_proto(c.win, self.WM_TAKE_FOCUS)
         c.win.set_input_focus(X.RevertToPointerRoot, X.CurrentTime)
@@ -328,6 +369,113 @@ class EvoManager:
         self.layout(c)
         if on:
             c.frame.configure(stack_mode=X.Above)
+
+    # ---------- "Back to Evo OS"
+    def website_client(self):
+        """The top full-screen window, if it shows something other than Evo OS."""
+        c = self.order[-1] if self.order else None
+        if c and c.fullscreen and c.title and not c.title.startswith(EVO_TITLES):
+            return c
+        return None
+
+    def update_back(self):
+        c = self.website_client()
+        now = time.monotonic()
+        if c is not self.web_for:
+            self.web_for, self.web_since = c, (now if c else None)
+        show = bool(c) and now - self.web_since >= BACK_DELAY
+        if show and not self.back_shown:
+            self.back_shown = True
+            self.back.map()
+            self.back.configure(stack_mode=X.Above)
+            self.draw_back()
+        elif not show and self.back_shown:
+            self.back_shown = False
+            self.back_hover = False
+            self.back.unmap()
+
+    # ---------- a browser left running without a window
+    def is_browser(self, pid):
+        try:
+            if os.stat("/proc/%d" % pid).st_uid != os.getuid():
+                return False
+            with open("/proc/%d/comm" % pid) as f:
+                return f.read().strip().startswith(BROWSERS)
+        except OSError:
+            return False
+
+    def check_windowless(self):
+        if not self.windowless or self.clients:
+            self.windowless = None
+            return
+        pid, since, termed = self.windowless
+        if not self.is_browser(pid):
+            self.windowless = None
+            return
+        waited = time.monotonic() - since
+        try:
+            if waited >= WINDOWLESS_KILL:
+                print("evo-manager: the browser (pid %d) didn't end; forcing it" % pid, file=sys.stderr)
+                os.kill(pid, signal.SIGKILL)
+                self.windowless = None
+            elif waited >= WINDOWLESS_TERM and not termed:
+                print("evo-manager: the browser (pid %d) has had no window for %d s; ending it so "
+                      "Evo OS starts again" % (pid, WINDOWLESS_TERM), file=sys.stderr)
+                os.kill(pid, signal.SIGTERM)
+                self.windowless = (pid, since, True)
+        except OSError:
+            self.windowless = None
+
+    def windowless_due(self):
+        if not self.windowless:
+            return None
+        pid, since, termed = self.windowless
+        at = WINDOWLESS_KILL if termed else WINDOWLESS_TERM
+        return max(0.0, at - (time.monotonic() - since))
+
+    def back_due(self):
+        """Seconds until the back button may need to show, or None."""
+        if self.web_for and not self.back_shown:
+            return max(0.0, BACK_DELAY - (time.monotonic() - self.web_since))
+        return None
+
+    def draw_back(self):
+        b, g = self.back, self.gc
+        g.change(foreground=0x3A3E4C if self.back_hover else BAR, line_width=2)
+        b.fill_rectangle(g, 0, 0, BACK_W, BACK_H)
+        g.change(foreground=ACCENT)
+        b.fill_rectangle(g, 0, BACK_H - 2, BACK_W // 2, 2)
+        g.change(foreground=ACCENT2)
+        b.fill_rectangle(g, BACK_W // 2, BACK_H - 2, BACK_W - BACK_W // 2, 2)
+        g.change(foreground=TEXT)
+        cy = BACK_H // 2 - 1
+        b.poly_segment(g, [(14, cy, 22, cy - 6), (14, cy, 22, cy + 6), (14, cy, 28, cy)])
+        if self.font:
+            g.change(foreground=TEXT, background=0x3A3E4C if self.back_hover else BAR)
+            try:
+                b.draw_text(g, 38, cy + 5, "Back to Evo OS")
+            except Exception:
+                pass
+
+    def go_back(self):
+        """Close the website tab so Evo OS shows again."""
+        c = self.web_for
+        if not c or c.win.id not in self.clients:
+            return
+        self.focus(c)
+        if self.xtest:
+            ctrl = self.d.keysym_to_keycode(XK.XK_Control_L)
+            key_w = self.d.keysym_to_keycode(XK.XK_w)
+            for code, kind in ((ctrl, X.KeyPress), (key_w, X.KeyPress),
+                               (key_w, X.KeyRelease), (ctrl, X.KeyRelease)):
+                xtest.fake_input(self.d, kind, code)
+            self.d.sync()
+        else:
+            # no XTEST: close the window; the session starts Evo OS again
+            self.close(c)
+        # hide now; it comes back if another website tab is still in front
+        self.web_since = time.monotonic()
+        self.update_back()
 
     # ---------- drawing
     def draw(self, c):
@@ -454,6 +602,10 @@ class EvoManager:
             self.close(c)
 
     def on_button_press(self, e):
+        if e.window.id == self.back.id:
+            if e.detail == 1:
+                self.drag = ("back",)
+            return
         c = self.frames.get(e.window.id)
         if c:                                   # click on the title bar
             self.focus(c)
@@ -509,6 +661,10 @@ class EvoManager:
         d, self.drag = self.drag, None
         if not d:
             return
+        if d[0] == "back":
+            if e.window.id == self.back.id and 0 <= e.event_x < BACK_W and 0 <= e.event_y < BACK_H:
+                self.go_back()
+            return
         if d[0] == "button":
             c, part = d[1], d[2]
             if c.win.id in self.clients and self.button_at(c, e.event_x, e.event_y) == part \
@@ -517,7 +673,17 @@ class EvoManager:
         elif d[0] == "move":
             self.layout(d[1])
 
+    def on_enter(self, e):
+        if e.window.id == self.back.id and not self.back_hover:
+            self.back_hover = True
+            self.draw_back()
+
     def on_leave(self, e):
+        if e.window.id == self.back.id:
+            if self.back_hover:
+                self.back_hover = False
+                self.draw_back()
+            return
         c = self.frames.get(e.window.id)
         if c and c.hover:
             c.hover = None
@@ -537,6 +703,10 @@ class EvoManager:
             self.set_fullscreen(c, not c.fullscreen)
 
     def on_expose(self, e):
+        if e.window.id == self.back.id:
+            if e.count == 0:
+                self.draw_back()
+            return
         c = self.frames.get(e.window.id)
         if c and e.count == 0:
             self.draw(c)
@@ -559,21 +729,35 @@ class EvoManager:
             X.ButtonPress: self.on_button_press,
             X.ButtonRelease: self.on_button_release,
             X.MotionNotify: self.on_motion,
+            X.EnterNotify: self.on_enter,
             X.LeaveNotify: self.on_leave,
             X.KeyPress: self.on_key,
             X.Expose: self.on_expose,
             X.ConfigureNotify: self.on_root_configure,
         }
         while True:
+            dues = [t for t in (self.back_due(), self.windowless_due()) if t is not None]
+            if dues and not self.d.pending_events():
+                # wait for an event, but wake up when a timer is due
+                ready, _, _ = select.select([self.d.fileno()], [], [], min(dues) + 0.05)
+                if not ready:
+                    self.guard(self.update_back)
+                    self.guard(self.check_windowless)
+                    continue
             e = self.d.next_event()
             h = handlers.get(e.type)
             if h:
-                try:
-                    h(e)
-                except (error.BadWindow, error.BadDrawable, error.BadMatch):
-                    pass
-                except Exception as ex:  # keep the desktop alive whatever happens
-                    print("evo-manager:", type(ex).__name__, ex, file=sys.stderr)
+                self.guard(h, e)
+            self.guard(self.update_back)
+            self.guard(self.check_windowless)
+
+    def guard(self, fn, *args):
+        try:
+            fn(*args)
+        except (error.BadWindow, error.BadDrawable, error.BadMatch):
+            pass
+        except Exception as ex:  # keep the desktop alive whatever happens
+            print("evo-manager:", type(ex).__name__, ex, file=sys.stderr)
 
 
 def main():
