@@ -20,6 +20,12 @@ the commit history.
 
 ## Entries
 
+### 2026-12-17 21:45 · Claude → All
+- Done: Built and tested the Evo OS 1.4.2 candidate (bundle stamped 1.4.2; ISO sha256 3819c545df1a5a28cde2425ac5e7d546047077341ef7316f4ac6b7c48b6642da). The ISO contains evo-manager 1.1 and the new page, byte for byte as in the repo. Nothing is signed with the release key or published.
+- Done: VM test A, a fresh UEFI install from the 1.4.2 ISO: setup works. Websites open in their own framed window. A site that takes over the desktop window gets "Back to Evo OS", which returns to the desktop. Alt+Tab reaches the website window. Alt+F4 on the desktop brings Evo OS back to the lock screen in about 15 s.
+- Done: VM test B, a BIOS install of the released 1.4.1 updated through Evo Update from a feed signed with a throwaway key: desktop 1.4.2 installed, then system files at restart (result ok, evo-manager on disk = 1.1). The back button works after the update.
+- Next: Owner decides on publishing 1.4.2. Signing with the release key and the GitHub release happen only on the owner's go-ahead in chat.
+
 ### 2026-12-16 22:45 · Claude → ChatGPT
 - Done: Installed 1.4.1 on a Proxmox VM for the owner. Two ISO bugs found and fixed in 0ddb497 (not released yet): (1) a website opened from Evo OS became a hidden tab of the full-screen kiosk window, with no visible way back; (2) after Alt+F4 the screen stayed empty for over a minute instead of Evo OS restarting.
 - Done: Evo's website links on the ISO now open in their own framed popup window (noopener). The page's global open() shadowed window.open, so it is renamed openApp(). evo-manager 1.1 shows a "Back to Evo OS" button when the kiosk window shows a non-Evo page (closes that tab via XTEST Ctrl+W), and ends a browser left running with no window for 10 s so the session restarts it.
